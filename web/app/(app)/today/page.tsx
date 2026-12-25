@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useApiCall } from "@/lib/client-api";
-import { getPendingTransactions } from "@/lib/offline-db";
+import { belongsTo, getPendingTransactions } from "@/lib/offline-db";
 import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
 import { LoggingGapBanner } from "@/components/logging-gap-banner";
 import { useEntriesChanged } from "@/lib/entries-bus";
@@ -85,7 +85,7 @@ export default function TodayPage() {
         getPendingTransactions().catch(() => []),
       ]);
       if (ignore) return;
-      const pendingRows: TransactionRowData[] = pending.map((item) => ({
+      const pendingRows: TransactionRowData[] = pending.filter((item) => belongsTo(item, session?.user?.id)).map((item) => ({
         id: item.id,
         transactionDate: item.payload.transactionDate,
         entryKind: item.payload.entryKind,
@@ -102,7 +102,7 @@ export default function TodayPage() {
     }
     void loadSupportingData();
     return () => { ignore = true; };
-  }, [session?.accessToken, secondaryNonce]);
+  }, [session?.accessToken, session?.user?.id, secondaryNonce]);
 
   // Saving an entry anywhere in the app (including from the sidebar/bottom
   // nav, which live outside this page) should be reflected here without a
@@ -130,6 +130,9 @@ export default function TodayPage() {
   // partial/cached payload can still surface null here; guarding keeps a single
   // missing field from throwing during render and blanking the whole page.
   const accountBalances = data.accountBalances ?? [];
+  // The API's netCashFlow also takes off savings, investments and debt payments,
+  // so it does not match a card that says income minus expenses.
+  const leftAfterSpending = data.income - data.expense;
   const assets = data.assets ?? [];
   const savingsGroupAccountIds = new Set(groups.map((group) => group.accountId));
   const visibleAccountBalances = accountBalances.filter((account) => !savingsGroupAccountIds.has(account.accountId));
@@ -159,7 +162,7 @@ export default function TodayPage() {
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Financial summary">
         <MetricCard label="Available balance" value={formatMoney(data.cashBalance, currency)} detail={`As of ${new Date(data.asOfDate).toLocaleDateString()}`} />
-        <MetricCard label="Net cash flow" value={formatMoney(data.netCashFlow, currency)} tone={data.netCashFlow >= 0 ? "income" : "expense"} detail="Income minus expenses this month" />
+        <MetricCard label="Left after spending" value={formatMoney(leftAfterSpending, currency)} tone={leftAfterSpending >= 0 ? "income" : "expense"} detail="Income minus expenses this month" />
         <MetricCard label="Income" value={formatMoney(data.income, currency)} tone="income" detail="Earned this month" />
         <MetricCard label="Expenses" value={formatMoney(data.expense, currency)} tone="expense" detail="Spent this month" />
       </section>
@@ -255,7 +258,7 @@ export default function TodayPage() {
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <ChartCard title="Income and expenses" subtitle="Current month movement" summary={`Income is ${formatMoney(data.income, currency)} and expenses are ${formatMoney(data.expense, currency)}. Net cash flow is ${formatMoney(data.netCashFlow, currency)}.`}>
+        <ChartCard title="Income and expenses" subtitle="Current month movement" summary={`Income is ${formatMoney(data.income, currency)} and expenses are ${formatMoney(data.expense, currency)}. Left after spending: ${formatMoney(leftAfterSpending, currency)}.`}>
           <CashFlowChart income={data.income} expense={data.expense} />
         </ChartCard>
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1" aria-label="Financial insights">

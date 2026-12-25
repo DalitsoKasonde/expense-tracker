@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- An entry made offline that the server will not accept is no longer thrown away in silence: it stays on your device with the reason, and you can correct it, try again or discard it
+- Entries made offline cannot be recorded twice when the connection drops part-way through saving, or when the app is open in two tabs, and your balances and lists refresh once they have been uploaded
+- Offline entries belong to whoever was signed in when they were made. Any already waiting from before this update ask whether they are yours before they are saved
+- You can delete an entry from Edit in Activity. Its transaction fee goes with it and your balances are put right; money you lent cannot be deleted while repayments still depend on it
+- An Airtel SMS whose entry you deleted can be pasted and recorded again
+- "Net cash flow" on Home is now "Left after spending" and shows income minus expenses, as it always said it did; it was also taking off money moved to savings, investments and debt payments
 - The Investments overview now leads with total return across your whole portfolio, counting each kind by what it actually earns (a stock's price and dividends, a bond's coupons, a pocket's interest), plus the income received broken down by source
 - The overview, bonds, savings pockets and savings groups each get an investing habit card: new money this month, months in a row, and a year of monthly contributions, each with its own optional monthly target
 - Highlights on the overview (where your money sits, which kind is doing best, your largest holding, the next coupon), on bonds (what matures next, which bond has paid the most, the highest rate, the largest bond) and on savings pockets (best rate, most interest, largest pocket, one not added to in two months)

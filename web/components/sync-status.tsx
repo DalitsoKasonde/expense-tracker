@@ -1,139 +1,143 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
-import { getPendingTransactions, deletePendingTransaction } from "@/lib/offline-db";
+import { QueuedEntriesDialog } from "@/components/offline/queued-entries-dialog";
 import { getApiBaseUrl } from "@/lib/client-api";
+import { notifyEntriesChanged, useEntriesChanged } from "@/lib/entries-bus";
+import { belongsTo, getPendingTransactions, type PendingTransaction } from "@/lib/offline-db";
+import { uploadPendingEntries } from "@/lib/offline-sync";
+
+const POLL_MS = 5_000;
+// After an expired sign-in, a rate limit or a server that is down, asking again
+// every few seconds only makes it worse.
+const PAUSE_MS = 60_000;
+
+function entries(count: number) {
+  return `${count} ${count === 1 ? "entry" : "entries"}`;
+}
 
 export function SyncStatus() {
   const { data: session } = useSession();
-  const [synced, setSynced] = useState(true);
-  const [localPending, setLocalPending] = useState(0);
+  const token = session?.accessToken;
+  const userId = session?.user?.id;
+  const [online, setOnline] = useState(true);
+  const [queue, setQueue] = useState<PendingTransaction[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const syncInProgress = useRef(false);
+  const pausedUntil = useRef(0);
+
+  const checkAndSync = useCallback(async () => {
+    if (!token || !userId || document.visibilityState !== "visible") return;
+
+    const pending = await getPendingTransactions();
+    setQueue(pending);
+
+    if (!navigator.onLine) {
+      setOnline(false);
+      return;
+    }
+
+    const baseUrl = getApiBaseUrl();
+    try {
+      const response = await fetch(`${baseUrl}/v1/sync/status`, {
+        headers: { Authorization: `Bearer ${token}` },
+        credentials: "include",
+      });
+      if (!response.ok) return;
+      setOnline(true);
+    } catch {
+      setOnline(false);
+      return;
+    }
+
+    const ready = pending.some((item) => belongsTo(item, userId) && !item.rejection);
+    if (!ready || syncInProgress.current || Date.now() < pausedUntil.current) return;
+
+    syncInProgress.current = true;
+    setIsSyncing(true);
+    try {
+      const { changed, paused } = await uploadPendingEntries({ baseUrl, token, userId });
+      if (paused) pausedUntil.current = Date.now() + PAUSE_MS;
+      // The entry has gone from "pending" to recorded; balances and lists on
+      // screen were loaded before that happened.
+      if (changed) notifyEntriesChanged();
+    } catch (error) {
+      console.error("Sync upload error:", error);
+    } finally {
+      setQueue(await getPendingTransactions());
+      setIsSyncing(false);
+      syncInProgress.current = false;
+    }
+  }, [token, userId]);
 
   useEffect(() => {
-    if (!session?.accessToken) return;
-
-    const checkAndSync = async () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return;
-      }
-
-      // 1. Check offline items
-      const pendingItems = await getPendingTransactions();
-      setLocalPending(pendingItems.length);
-
-      // 2. Check connection status
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        setSynced(false);
-        return;
-      }
-
-      let online = false;
-      try {
-        const apiBaseUrl = getApiBaseUrl();
-        const response = await fetch(
-          `${apiBaseUrl}/v1/sync/status`,
-          {
-            headers: {
-              Authorization: `Bearer ${session.accessToken}`,
-            },
-            credentials: "include",
-          }
-        );
-        if (response.ok) {
-          online = true;
-          setSynced(true);
-        }
-      } catch {
-        setSynced(false);
-      }
-
-      // 3. Perform background synchronization if online and not already syncing
-      if (online && pendingItems.length > 0 && !syncInProgress.current) {
-        syncInProgress.current = true;
-        setIsSyncing(true);
-        try {
-          const apiBaseUrl = getApiBaseUrl();
-          for (const item of pendingItems) {
-            const uploadResponse = await fetch(
-              `${apiBaseUrl}/v1/transactions`,
-              {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${session.accessToken}`,
-                },
-                body: JSON.stringify(item.payload),
-                credentials: "include",
-              }
-            );
-
-            if (uploadResponse.ok) {
-              await deletePendingTransaction(item.id);
-            } else if (uploadResponse.status >= 400 && uploadResponse.status < 500) {
-              // If it's a client error (e.g. invalid category or business link validation),
-              // discard it to prevent blocking the queue forever.
-              await deletePendingTransaction(item.id);
-            } else {
-              // Server error or timeout: break and retry later
-              break;
-            }
-          }
-        } catch (err) {
-          console.error("Sync upload error:", err);
-        } finally {
-          const remaining = await getPendingTransactions();
-          setLocalPending(remaining.length);
-          setIsSyncing(false);
-          syncInProgress.current = false;
-        }
-      }
-    };
-
-    void checkAndSync();
-    const interval = window.setInterval(() => {
-      void checkAndSync();
-    }, 5000);
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void checkAndSync();
-      }
-    };
+    // A fresh token is a reason to try again straight away.
+    pausedUntil.current = 0;
+    const run = () => void checkAndSync();
     const handleReconnect = () => {
-      void checkAndSync();
+      pausedUntil.current = 0;
+      run();
     };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    run();
+    const interval = window.setInterval(run, POLL_MS);
+    document.addEventListener("visibilitychange", run);
     window.addEventListener("online", handleReconnect);
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("visibilitychange", run);
       window.removeEventListener("online", handleReconnect);
     };
-  }, [session?.accessToken]);
+  }, [checkAndSync]);
 
-  if (synced && localPending === 0) return null;
+  useEntriesChanged(checkAndSync);
+
+  if (!token || !userId) return null;
+
+  const waiting = queue.filter((item) => belongsTo(item, userId) && !item.rejection).length;
+  const rejected = queue.filter((item) => belongsTo(item, userId) && item.rejection);
+  const unowned = queue.filter((item) => !item.userId);
+  const needsAttention = rejected.length + unowned.length;
 
   let message = "";
-  let tone = "border-negative/30 bg-negative-soft text-negative";
-
-  if (!synced) {
-    message = localPending > 0
-      ? `Offline - ${localPending} entries queued`
-      : "Offline - offline changes will sync when connected";
-  } else if (isSyncing) {
-    message = `Syncing ${localPending} pending entries...`;
-    tone = "border-warning/30 bg-warning-soft text-warning";
-  } else if (localPending > 0) {
-    message = `${localPending} entries pending sync`;
-    tone = "border-warning/30 bg-warning-soft text-warning";
+  let tone = "border-warning/30 bg-warning-soft text-warning";
+  if (!online) {
+    message = waiting > 0 ? `Offline - ${entries(waiting)} queued` : "Offline - offline changes will sync when connected";
+    tone = "border-negative/30 bg-negative-soft text-negative";
+  } else if (waiting > 0) {
+    message = isSyncing ? `Syncing ${entries(waiting)}...` : `${entries(waiting)} waiting to sync`;
   }
 
   return (
-    <div role="status" className={`fixed right-4 top-4 z-50 rounded-md border px-4 py-2 text-sm font-semibold shadow-md print:hidden ${tone}`}>
-      {message}
-    </div>
+    <>
+      {message || needsAttention ? (
+        <div className="fixed right-4 top-4 z-50 grid justify-items-end gap-2 print:hidden">
+          {message ? (
+            <div role="status" className={`rounded-md border px-4 py-2 text-sm font-semibold shadow-md ${tone}`}>{message}</div>
+          ) : null}
+          {needsAttention ? (
+            <button
+              type="button"
+              className="rounded-md border border-negative/30 bg-negative-soft px-4 py-2 text-sm font-semibold text-negative shadow-md"
+              onClick={() => setReviewing(true)}
+            >
+              {needsAttention === 1 ? "1 entry needs" : `${needsAttention} entries need`} your attention
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <QueuedEntriesDialog
+        open={reviewing}
+        userId={userId}
+        rejected={rejected}
+        unowned={unowned}
+        onChanged={() => {
+          pausedUntil.current = 0;
+          notifyEntriesChanged();
+        }}
+        onClose={() => setReviewing(false)}
+      />
+    </>
   );
 }

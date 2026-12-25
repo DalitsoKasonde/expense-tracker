@@ -8,6 +8,7 @@ import {
   type PendingTransactionPayload,
 } from "./offline-db";
 import { ApiRequestError } from "./api-error";
+import { newIdempotencyKey } from "./idempotency";
 
 function isLoopbackHostname(hostname: string) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
@@ -57,7 +58,8 @@ type PendingTransactionResult = PendingTransactionPayload & {
 async function performApiCall<T>(
   token: string,
   path: string,
-  options?: ApiCallOptions
+  options?: ApiCallOptions,
+  userId?: string,
 ): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${path}`;
@@ -65,6 +67,13 @@ async function performApiCall<T>(
 
   if (!isGet) {
     // Mutation: POST/PUT/DELETE
+    const createsEntry = path === "/v1/transactions" && options.method === "POST";
+    // Chosen before the first attempt, not when queueing: the request that fails
+    // may still have reached the server, and only a key it already saw lets the
+    // later upload be recognised as the same entry.
+    const headers: Record<string, string> = createsEntry
+      ? { "X-Idempotency-Key": newIdempotencyKey(), ...options.headers }
+      : { ...options.headers };
     let response: Response;
     try {
       response = await fetch(url, {
@@ -72,7 +81,7 @@ async function performApiCall<T>(
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...options.headers,
+          ...headers,
         },
         body: options.body ? JSON.stringify(options.body) : undefined,
         credentials: "include",
@@ -80,8 +89,13 @@ async function performApiCall<T>(
     } catch (error) {
       if (error instanceof TypeError) {
         // If posting a transaction, queue it offline
-        if (path === "/v1/transactions" && options.method === "POST" && isPendingTransactionPayload(options.body)) {
-          const localId = await queuePendingTransaction(options.body);
+        if (createsEntry && isPendingTransactionPayload(options.body)) {
+          let localId: string;
+          try {
+            localId = await queuePendingTransaction(options.body, { idempotencyKey: headers["X-Idempotency-Key"], userId });
+          } catch {
+            throw new Error("You are offline and this device could not keep the entry. Leave this form open and try again when you are connected.");
+          }
           const pendingResult: PendingTransactionResult = {
             id: localId,
             ...options.body,
@@ -165,10 +179,9 @@ export function useApiCall() {
       path: string,
       options?: ApiCallOptions
     ): Promise<T> {
-      const token = session?.accessToken;
-      return performApiCall<T>(token ?? "", path, options);
+      return performApiCall<T>(session?.accessToken ?? "", path, options, session?.user?.id);
     },
-    [session?.accessToken]
+    [session?.accessToken, session?.user?.id]
   );
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -239,14 +240,118 @@ func updateTransaction(ctx context.Context, db transactionRowQuerier, id, userID
 	return result, normalizeWriteError(err)
 }
 
-// SoftDelete marks a transaction as deleted
-func (s *TransactionStore) SoftDelete(ctx context.Context, id, userID string) error {
-	_, err := s.db.Exec(ctx, `
+// LinkedFeePredicate matches the live fee rows (alias `fee`) recorded with a
+// movement: $1 user, $2 the shared origin event, $3 the movement itself. Fees
+// saved before the origin type existed are recognised by their category.
+const LinkedFeePredicate = `
+	fee.user_id = $1
+	and fee.origin_event_id = $2
+	and fee.id <> $3
+	and fee.deleted_at is null
+	and (
+		fee.origin_event_type = 'transaction_fee'
+		or exists (
+			select 1 from categories c
+			where c.id = fee.category_id
+			  and c.user_id = fee.user_id
+			  and c.category_group = 'expense'
+			  and lower(btrim(c.name)) = 'transaction fees'
+		)
+	)
+`
+
+/*
+DeleteEntry removes an entry together with everything recorded because of it.
+
+The fee goes with it, since a charge for a payment that never happened would
+keep reducing the balance. So does the saved idempotency response: an SMS row's
+key comes from its transaction reference, so if the key outlived the entry,
+pasting that SMS again would answer "saved" while recording nothing.
+
+The caller must already have established that the entry is an ordinary one, not
+part of a loan or investment ledger.
+*/
+func (s *TransactionStore) DeleteEntry(ctx context.Context, entry Transaction) error {
+	dbTx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer dbTx.Rollback(ctx)
+
+	accountIDs := []string{}
+	if entry.AccountID != "" {
+		accountIDs = append(accountIDs, entry.AccountID)
+	}
+	if entry.DestinationAccountID != nil {
+		accountIDs = append(accountIDs, *entry.DestinationAccountID)
+	}
+	// Locked in id order, so two deletes on the same loan cannot each see the
+	// other's money still there, nor wait on each other forever.
+	rows, err := dbTx.Query(ctx, `
+		select archived_at is not null
+		from accounts
+		where user_id = $1 and id = any($2::uuid[])
+		order by id
+		for update
+	`, entry.UserID, accountIDs)
+	if err != nil {
+		return err
+	}
+	closed, err := pgx.CollectRows(rows, pgx.RowTo[bool])
+	if err != nil {
+		return err
+	}
+	// An account is closed at zero. Taking an entry out from under it would give
+	// it a balance again, on an account no screen shows.
+	if slices.Contains(closed, true) {
+		return ErrEntryAccountClosed
+	}
+
+	tag, err := dbTx.Exec(ctx, `
 		update transactions
 		set deleted_at = now(), updated_at = now()
 		where id = $1 and user_id = $2 and deleted_at is null
-	`, id, userID)
-	return err
+	`, entry.ID, entry.UserID)
+	if err := normalizeExecResult(tag, err); err != nil {
+		return err
+	}
+
+	if entry.OriginEventID != nil && entry.OriginEventType != nil && *entry.OriginEventType == "transaction_with_fee" {
+		if _, err := dbTx.Exec(ctx, `
+			update transactions fee
+			set deleted_at = now(), updated_at = now()
+			where `+LinkedFeePredicate, entry.UserID, *entry.OriginEventID, entry.ID); err != nil {
+			return err
+		}
+	}
+
+	if entry.EntryKind == "loan_receivable_advance" && entry.DestinationAccountID != nil {
+		var owedMinor int64
+		if err := dbTx.QueryRow(ctx, `
+			select coalesce(a.opening_balance, 0)::bigint + coalesce(sum(`+accountMovementSQL+`), 0)::bigint
+			from accounts a
+			left join transactions t
+				on t.user_id = a.user_id
+				and t.deleted_at is null
+				and t.currency = a.currency
+				and (t.account_id = a.id or t.destination_account_id = a.id)
+			where a.id = $1 and a.user_id = $2
+			group by a.id, a.opening_balance
+		`, *entry.DestinationAccountID, entry.UserID).Scan(&owedMinor); err != nil {
+			return err
+		}
+		if owedMinor < 0 {
+			return ErrLoanPartlyRepaid
+		}
+	}
+
+	if _, err := dbTx.Exec(ctx, `
+		delete from idempotency_keys
+		where user_id = $1 and response_json->>'id' = $2
+	`, entry.UserID, entry.ID); err != nil {
+		return err
+	}
+	return dbTx.Commit(ctx)
 }
 
 // DashboardSummary returns totals for the current period

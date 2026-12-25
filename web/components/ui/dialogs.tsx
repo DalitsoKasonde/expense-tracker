@@ -6,7 +6,8 @@ import { cardClass } from "./card";
 
 type DialogBaseProps = { open: boolean; title: string; description?: string; onClose: () => void; children: ReactNode };
 
-function DialogBase({ open, title, description, onClose, children }: DialogBaseProps) {
+/** A titled modal. Use FormDialog or ConfirmationDialog when one of those fits. */
+export function DialogBase({ open, title, description, onClose, children }: DialogBaseProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -30,24 +31,26 @@ function DialogBase({ open, title, description, onClose, children }: DialogBaseP
   );
 }
 
-export function ConfirmationDialog({ open, title, description, confirmLabel = "Confirm", destructive = false, onConfirm, onClose }: Omit<DialogBaseProps, "children"> & { confirmLabel?: string; destructive?: boolean; onConfirm: () => void }) {
+export function ConfirmationDialog({ open, title, description, confirmLabel = "Confirm", destructive = false, pending = false, error, onConfirm, onClose }: Omit<DialogBaseProps, "children"> & { confirmLabel?: string; destructive?: boolean; pending?: boolean; error?: string; onConfirm: () => void }) {
   return (
     <DialogBase open={open} title={title} description={description} onClose={onClose}>
+      {error ? <p role="alert" className="mb-4 text-sm text-negative">{error}</p> : null}
       <div className="formActions justify-end">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm}>{confirmLabel}</Button>
+        <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm} disabled={pending}>{confirmLabel}</Button>
       </div>
     </DialogBase>
   );
 }
 
-export function FormDialog({ open, title, description, submitLabel = "Save", pending = false, error, onSubmit, onClose, children }: Omit<DialogBaseProps, "children"> & { submitLabel?: string; pending?: boolean; error?: string; onSubmit: (event: FormEvent<HTMLFormElement>) => void; children: ReactNode }) {
+export function FormDialog({ open, title, description, submitLabel = "Save", pending = false, error, secondaryAction, onSubmit, onClose, children }: Omit<DialogBaseProps, "children"> & { submitLabel?: string; pending?: boolean; error?: string; secondaryAction?: ReactNode; onSubmit: (event: FormEvent<HTMLFormElement>) => void; children: ReactNode }) {
   return (
     <DialogBase open={open} title={title} description={description} onClose={onClose}>
       <form onSubmit={onSubmit}>
         {children}
         {error ? <p role="alert" className="mt-4 text-sm text-negative">{error}</p> : null}
         <div className="formActions mt-6 justify-end">
+          {secondaryAction ? <div className="mr-auto">{secondaryAction}</div> : null}
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" disabled={pending}>{pending ? "Saving..." : submitLabel}</Button>
         </div>

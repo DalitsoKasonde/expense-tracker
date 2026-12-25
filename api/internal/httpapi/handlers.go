@@ -675,12 +675,24 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check idempotency
+	// The entry, its fee and its idempotency key are one database transaction:
+	// either all of them are recorded or a retry starts from nothing.
+	dbTx, err := s.db.Begin(r.Context())
+	if err != nil {
+		writeInternalError(w, r, "transactions.begin", "could not record the transaction", err)
+		return
+	}
+	defer dbTx.Rollback(r.Context())
+
 	idempotencyKey := r.Header.Get("X-Idempotency-Key")
 	if idempotencyKey != "" {
-		cached, err := s.idempotencyKeys.GetOrCreate(r.Context(), claims.UserID, idempotencyKey, req)
-		if err != nil {
+		cached, err := s.idempotencyKeys.ClaimWithTx(r.Context(), dbTx, claims.UserID, idempotencyKey, req)
+		if errors.Is(err, store.ErrIdempotencyKeyReused) {
 			http.Error(w, "idempotency key validation failed: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			writeInternalError(w, r, "transactions.idempotency.claim", "could not record the transaction", err)
 			return
 		}
 		if cached != nil {
@@ -717,13 +729,6 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 
 	var result store.Transaction
 	if entryKind == "investment_buy" {
-		dbTx, beginErr := s.db.Begin(r.Context())
-		if beginErr != nil {
-			writeInternalError(w, r, "transactions.investment.begin", "could not record the investment purchase", beginErr)
-			return
-		}
-		defer dbTx.Rollback(r.Context())
-
 		var assetCurrency string
 		assetErr := dbTx.QueryRow(r.Context(), `
 			select currency
@@ -774,7 +779,7 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 
 		result, err = s.transactions.CreateWithTx(r.Context(), dbTx, transaction)
 		if err != nil {
-			writeInternalError(w, r, "transactions.investment.create_transaction", "could not record the investment purchase", err)
+			writeCreateEntryError(w, r, "transactions.investment.create_transaction", "could not record the investment purchase", err)
 			return
 		}
 
@@ -799,23 +804,12 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(w, r, "transactions.investment.create_lot", "could not record the investment purchase", err)
 			return
 		}
-		if err = dbTx.Commit(r.Context()); err != nil {
-			writeInternalError(w, r, "transactions.investment.commit", "could not record the investment purchase", err)
-			return
-		}
 	} else if transactionFee > 0 {
-		dbTx, beginErr := s.db.Begin(r.Context())
-		if beginErr != nil {
-			writeInternalError(w, r, "transactions.fee.begin", "could not record the transaction", beginErr)
-			return
-		}
-		defer dbTx.Rollback(r.Context())
-
 		var originEventID string
 		if transaction.OriginEventID != nil && strings.TrimSpace(*transaction.OriginEventID) != "" {
 			originEventID = *transaction.OriginEventID
-		} else if beginErr = dbTx.QueryRow(r.Context(), `select gen_random_uuid()::text`).Scan(&originEventID); beginErr != nil {
-			writeInternalError(w, r, "transactions.fee.origin", "could not record the transaction", beginErr)
+		} else if err := dbTx.QueryRow(r.Context(), `select gen_random_uuid()::text`).Scan(&originEventID); err != nil {
+			writeInternalError(w, r, "transactions.fee.origin", "could not record the transaction", err)
 			return
 		}
 		originEventType := "transaction_with_fee"
@@ -826,7 +820,7 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 
 		result, err = s.transactions.CreateWithTx(r.Context(), dbTx, transaction)
 		if err != nil {
-			writeInternalError(w, r, "transactions.fee.create_movement", "could not record the transaction", err)
+			writeCreateEntryError(w, r, "transactions.fee.create_movement", "could not record the transaction", err)
 			return
 		}
 		feeAccountID := movementFeeAccountID(entryKind, transaction.AccountID, transaction.DestinationAccountID)
@@ -834,25 +828,41 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(w, r, "transactions.fee.create_expense", "could not record the transaction fee", err)
 			return
 		}
-		if err = dbTx.Commit(r.Context()); err != nil {
-			writeInternalError(w, r, "transactions.fee.commit", "could not record the transaction", err)
-			return
-		}
 	} else {
-		result, err = s.transactions.Create(r.Context(), transaction)
+		result, err = s.transactions.CreateWithTx(r.Context(), dbTx, transaction)
 		if err != nil {
-			writeInternalError(w, r, "transactions.create", "could not record the transaction", err)
+			writeCreateEntryError(w, r, "transactions.create", "could not record the transaction", err)
 			return
 		}
 	}
 
-	// Cache response if idempotency key provided
 	if idempotencyKey != "" {
-		respData, _ := json.Marshal(result)
-		s.idempotencyKeys.Store(r.Context(), claims.UserID, idempotencyKey, req, respData)
+		respData, err := json.Marshal(result)
+		if err == nil {
+			err = s.idempotencyKeys.StoreWithTx(r.Context(), dbTx, claims.UserID, idempotencyKey, req, respData)
+		}
+		if err != nil {
+			writeInternalError(w, r, "transactions.idempotency.store", "could not record the transaction", err)
+			return
+		}
+	}
+	if err := dbTx.Commit(r.Context()); err != nil {
+		writeInternalError(w, r, "transactions.commit", "could not record the transaction", err)
+		return
 	}
 
 	writeJSON(w, http.StatusCreated, result)
+}
+
+// writeCreateEntryError separates an entry that can never be saved as it stands
+// from a server that is having a bad moment: the offline queue shows the first
+// to the person and keeps retrying the second.
+func writeCreateEntryError(w http.ResponseWriter, r *http.Request, operation, publicMessage string, err error) {
+	if store.IsInvalidReference(err) {
+		http.Error(w, "something this entry uses is no longer available; check its account, category and date", http.StatusBadRequest)
+		return
+	}
+	writeInternalError(w, r, operation, publicMessage, err)
 }
 
 func movementFeeAccountID(entryKind, sourceAccountID string, destinationAccountID *string) string {
@@ -1081,22 +1091,8 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		feeAccountID := movementFeeAccountID(entryKind, req.AccountID, req.DestinationAccountID)
 		if _, err := dbTx.Exec(r.Context(), `
 			update transactions fee
-			set account_id = $1, transaction_date = $2, updated_at = now()
-			where fee.user_id = $3
-			  and fee.origin_event_id = $4
-			  and fee.id <> $5
-			  and fee.deleted_at is null
-			  and (
-				fee.origin_event_type = 'transaction_fee'
-				or exists (
-					select 1 from categories c
-					where c.id = fee.category_id
-					  and c.user_id = fee.user_id
-					  and c.category_group = 'expense'
-					  and lower(btrim(c.name)) = 'transaction fees'
-				)
-			  )
-		`, nullableAccountIDForUpdate(feeAccountID), req.TransactionDate, claims.UserID, *existing.OriginEventID, existing.ID); err != nil {
+			set account_id = $4, transaction_date = $5, updated_at = now()
+			where `+store.LinkedFeePredicate, claims.UserID, *existing.OriginEventID, existing.ID, nullableAccountIDForUpdate(feeAccountID), req.TransactionDate); err != nil {
 			writeInternalError(w, r, "transactions.update.fee", "failed to update linked transaction fee", err)
 			return
 		}
@@ -1139,8 +1135,28 @@ func (s *Server) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := chi.URLParam(r, "id")
-	if err := s.transactions.SoftDelete(r.Context(), id, claims.UserID); err != nil {
-		http.Error(w, "failed to delete transaction", http.StatusInternalServerError)
+	existing, err := s.transactions.GetByID(r.Context(), id, claims.UserID)
+	if err != nil {
+		writeSettingsError(w, err, "failed to load transaction")
+		return
+	}
+	if !isEditableTransaction(existing) {
+		http.Error(w, "this entry is part of a loan or investment; correct it from there", http.StatusBadRequest)
+		return
+	}
+	switch err := s.transactions.DeleteEntry(r.Context(), existing); {
+	case err == nil:
+	case errors.Is(err, store.ErrLoanPartlyRepaid):
+		http.Error(w, "some of this money has already been repaid; delete the repayments first", http.StatusBadRequest)
+		return
+	case errors.Is(err, store.ErrEntryAccountClosed):
+		http.Error(w, "this entry belongs to an account you have closed, so it can no longer be deleted", http.StatusBadRequest)
+		return
+	case errors.Is(err, store.ErrNotFound):
+		writeSettingsError(w, err, "")
+		return
+	default:
+		writeInternalError(w, r, "transactions.delete", "could not delete the entry", err)
 		return
 	}
 

@@ -14,6 +14,8 @@ var (
 	ErrAccountHasBalance      = errors.New("account still has balance")
 	ErrAccountHasTransactions = errors.New("account already has transactions")
 	ErrAccountCurrencyLocked  = errors.New("account currency cannot change once it has transactions")
+	ErrLoanPartlyRepaid       = errors.New("money lent has already been partly repaid")
+	ErrEntryAccountClosed     = errors.New("entry belongs to a closed account")
 	ErrAssetHasActivity       = errors.New("asset has activity beyond purchases")
 )
 
@@ -26,6 +28,22 @@ func (e ValidationError) Error() string { return e.message }
 
 func invalid(format string, args ...any) error {
 	return ValidationError{message: fmt.Sprintf(format, args...)}
+}
+
+// IsInvalidReference reports whether the database refused a row because of what
+// it contained: a category or business deleted since the form was filled in, or
+// an id or date that is not one. Sending the same thing again can never work, so
+// callers must answer 4xx, or an offline queue would retry it forever.
+func IsInvalidReference(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	switch pgErr.Code {
+	case "23503", "23514", "22P02", "22007", "22008":
+		return true
+	}
+	return false
 }
 
 func normalizeWriteError(err error) error {

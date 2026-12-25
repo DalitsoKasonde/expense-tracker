@@ -29,6 +29,17 @@ export interface PendingTransaction {
   id: string; // Temporary UUID or timestamp
   payload: PendingTransactionPayload;
   createdAt: number;
+  /** Sent with every upload attempt, so a lost response cannot save it twice. */
+  idempotencyKey?: string;
+  /** Who recorded it. Missing on entries queued before owners were kept. */
+  userId?: string;
+  /** Why the server refused it. Set entries wait for the person, not the sync. */
+  rejection?: string;
+}
+
+/** Whether an entry is this person's. An unowned one is nobody's until claimed. */
+export function belongsTo(item: PendingTransaction, userId: string | undefined) {
+  return Boolean(userId) && item.userId === userId;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -110,27 +121,50 @@ export async function setCachedData(key: string, data: JsonValue): Promise<void>
   }
 }
 
-export async function queuePendingTransaction(payload: PendingTransactionPayload): Promise<string> {
-  const id = `local_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  try {
-    const db = await initDb();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction("pending_transactions", "readwrite");
-      const store = transaction.objectStore("pending_transactions");
-      const item: PendingTransaction = {
-        id,
-        payload,
-        createdAt: Date.now(),
-      };
-      const request = store.put(item);
+/**
+ * Keeps an entry on this device until it can be uploaded.
+ *
+ * Rejects when the device cannot store it: swallowing that would close the form
+ * on an entry that exists nowhere.
+ */
+export async function queuePendingTransaction(
+  payload: PendingTransactionPayload,
+  owner: { idempotencyKey: string; userId?: string },
+): Promise<string> {
+  const id = `local_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+  const db = await initDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("pending_transactions", "readwrite");
+    const item: PendingTransaction = { id, payload, createdAt: Date.now(), ...owner };
+    transaction.objectStore("pending_transactions").put(item);
+    transaction.oncomplete = () => resolve(id);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
 
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(id);
-    });
-  } catch (error) {
-    console.error("IndexedDB queuePendingTransaction error:", error);
-    return id;
-  }
+/**
+ * Changes a queued entry, if it is still queued.
+ *
+ * Read and written in one transaction so that a change made here can never
+ * bring back an entry another tab has just uploaded or discarded.
+ */
+export async function updatePendingTransaction(
+  id: string,
+  change: (item: PendingTransaction) => PendingTransaction,
+): Promise<void> {
+  const db = await initDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("pending_transactions", "readwrite");
+    const store = transaction.objectStore("pending_transactions");
+    const request = store.get(id);
+    request.onsuccess = () => {
+      if (request.result) store.put(change(request.result as PendingTransaction));
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
 }
 
 export async function getPendingTransactions(): Promise<PendingTransaction[]> {

@@ -34,6 +34,22 @@ const accountHasTransactionsSQL = `
 	)
 `
 
+// accountMovementSQL is what live transaction `t` adds to, or takes from, the
+// balance of account `a`.
+const accountMovementSQL = `
+	case
+		when t.account_id = a.id then
+			case
+				when t.entry_kind in ('income_earned', 'income_borrowed', 'investment_income', 'investment_sell', 'bond_principal_redemption', 'savings_group_loan_repayment') then t.amount::bigint
+				when t.entry_kind in ('expense_living', 'expense_interest', 'expense_fee', 'saving_transfer', 'loan_receivable_advance', 'loan_receivable_repayment', 'investment_buy', 'investment_loss', 'debt_principal_payment') then -t.amount::bigint
+				else 0
+			end
+		when t.destination_account_id = a.id and t.entry_kind in ('saving_transfer', 'loan_receivable_advance', 'loan_receivable_repayment') then t.amount::bigint
+		when t.destination_account_id = a.id and t.entry_kind = 'debt_principal_payment' then -t.amount::bigint
+		else 0
+	end
+`
+
 const accountIsSavingsGroupSQL = `
 	exists (
 		select 1
@@ -239,17 +255,7 @@ func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
 			(
 					coalesce(a.opening_balance, 0)::bigint
 				+ coalesce(sum(
-					case
-						when t.account_id = a.id then
-							case
-								when t.entry_kind in ('income_earned', 'income_borrowed', 'investment_income', 'investment_sell', 'bond_principal_redemption', 'savings_group_loan_repayment') then t.amount::bigint
-								when t.entry_kind in ('expense_living', 'expense_interest', 'expense_fee', 'saving_transfer', 'loan_receivable_advance', 'loan_receivable_repayment', 'investment_buy', 'investment_loss', 'debt_principal_payment') then -t.amount::bigint
-								else 0
-							end
-						when t.destination_account_id = a.id and t.entry_kind in ('saving_transfer', 'loan_receivable_advance', 'loan_receivable_repayment') then t.amount::bigint
-						when t.destination_account_id = a.id and t.entry_kind = 'debt_principal_payment' then -t.amount::bigint
-						else 0
-					end
+					`+accountMovementSQL+`
 				), 0)
 			) as balance_minor
 		from accounts a

@@ -7,7 +7,10 @@ const mocks = vi.hoisted(() => ({ apiCall: vi.fn() }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 describe("EditTransactionDialog", () => {
-  beforeEach(() => mocks.apiCall.mockReset());
+  // Braced: a mock returned from beforeEach is called again as its cleanup.
+  beforeEach(() => {
+    mocks.apiCall.mockReset();
+  });
 
   it("updates the date, amount, account, category, and note", async () => {
     const onSaved = vi.fn();
@@ -68,5 +71,38 @@ describe("EditTransactionDialog", () => {
     }));
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ categoryName: "Transport" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  const withFee = {
+    id: "tx-2", transactionDate: "2026-08-02", entryKind: "expense_living", amount: 10000, currency: "ZMW",
+    accountId: "cash", note: "Shoprite", source: "manual", originEventType: "transaction_with_fee",
+  };
+
+  it("deletes only after confirming, saying the fee goes too, and refreshes the lists", async () => {
+    const onClose = vi.fn();
+    const refreshed = vi.fn();
+    window.addEventListener("expense-tracker:entries-changed", refreshed);
+    mocks.apiCall.mockResolvedValue(undefined);
+    render(<EditTransactionDialog transaction={withFee} accounts={[]} categories={[]} onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(mocks.apiCall).not.toHaveBeenCalled();
+    expect(screen.getByText(/Shoprite.*transaction fee will be removed too/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    await waitFor(() => expect(mocks.apiCall).toHaveBeenCalledWith("/v1/transactions/tx-2", { method: "DELETE" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    window.removeEventListener("expense-tracker:entries-changed", refreshed);
+  });
+
+  it("keeps the entry open and says why when it cannot be deleted", async () => {
+    const onClose = vi.fn();
+    mocks.apiCall.mockRejectedValue(new Error("some of this money has already been repaid; delete the repayments first"));
+    render(<EditTransactionDialog transaction={withFee} accounts={[]} categories={[]} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("delete the repayments first");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@ import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApiCall } from "@/lib/client-api";
 import { useEntriesChanged } from "@/lib/entries-bus";
-import { getPendingTransactions } from "@/lib/offline-db";
+import { belongsTo, getPendingTransactions } from "@/lib/offline-db";
 import { isPositiveEntry } from "@/lib/format-money";
 import {
   EmptyState,
@@ -58,7 +58,7 @@ export default function TransactionsPage() {
           getPendingTransactions(),
         ]);
         if (ignore) return;
-        const queued: Transaction[] = pending.map((item) => ({ id: item.id, transactionDate: item.payload.transactionDate, entryKind: item.payload.entryKind, amount: item.payload.amount, currency: item.payload.currency, note: item.payload.note, accountId: item.payload.accountId, categoryId: item.payload.categoryId, isPending: true }));
+        const queued: Transaction[] = pending.filter((item) => belongsTo(item, session?.user?.id)).map((item) => ({ id: item.id, transactionDate: item.payload.transactionDate, entryKind: item.payload.entryKind, amount: item.payload.amount, currency: item.payload.currency, note: item.payload.note, accountId: item.payload.accountId, categoryId: item.payload.categoryId, isPending: true }));
         setTransactions([...queued, ...(rows ?? [])]);
         setAccounts(accountRows ?? []);
         setCategories(categoryRows ?? []);
@@ -68,7 +68,7 @@ export default function TransactionsPage() {
     }
     void load();
     return () => { ignore = true; };
-  }, [session?.accessToken, reloadNonce]);
+  }, [session?.accessToken, session?.user?.id, reloadNonce]);
 
   useEntriesChanged(() => setReloadNonce((nonce) => nonce + 1));
 
