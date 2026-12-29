@@ -13,6 +13,7 @@ var (
 	ErrConflict               = errors.New("resource conflict")
 	ErrAccountHasBalance      = errors.New("account still has balance")
 	ErrAccountHasTransactions = errors.New("account already has transactions")
+	ErrAssetIdentityLocked    = errors.New("an investment cannot change currency or type once it has a history")
 	ErrAccountCurrencyLocked  = errors.New("account currency cannot change once it has transactions")
 	ErrLoanPartlyRepaid       = errors.New("money lent has already been partly repaid")
 	ErrEntryAccountClosed     = errors.New("entry belongs to a closed account")

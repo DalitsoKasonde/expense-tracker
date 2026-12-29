@@ -67,30 +67,22 @@ func (s *Server) upsertAssetValuation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	assets, err := s.assets.ListByUser(r.Context(), claims.UserID)
-	if err != nil {
-		http.Error(w, "failed to verify asset", http.StatusInternalServerError)
-		return
-	}
-	owned := false
-	for _, asset := range assets {
-		if asset.ID == assetID {
-			owned = true
-			break
-		}
-	}
-	if !owned {
-		http.Error(w, "asset not found", http.StatusNotFound)
-		return
-	}
-
-	valuation, err := s.assetValuations.Upsert(r.Context(), store.AssetValuation{
+	valuation, err := s.assetValuations.Upsert(r.Context(), claims.UserID, store.AssetValuation{
 		AssetID:           assetID,
 		ValuationDate:     req.ValuationDate,
 		CurrentValueMinor: req.CurrentValueMinor,
 		Currency:          currency,
 		Source:            req.Source,
 	})
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "asset not found", http.StatusNotFound)
+		return
+	}
+	var wrongCurrency store.AssetCurrencyError
+	if errors.As(err, &wrongCurrency) {
+		http.Error(w, wrongCurrency.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		http.Error(w, "failed to upsert valuation", http.StatusInternalServerError)
 		return

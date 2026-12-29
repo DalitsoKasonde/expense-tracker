@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- If an investment cannot be loaded, its page says so and lets you try again, instead of "Asset not found"
+- Recording a past dividend that was reinvested in more shares works again; it was always refused
+- An investment that already has purchases, a payment schedule or valuations cannot be switched to another currency or type; its name and ticker can still be edited
+- Sales, dividends and valuations have to be in the investment's own currency and paid into an open account in that currency; anything else was saved but counted towards no balance
 - Signing out now removes your saved figures, saved pages and unfinished typing from the device, so the next person to use it cannot find them. If the device is yours alone, turn on "Trust this device" in Settings › Preferences to keep your figures and typing for your next sign-in. Entries still waiting to upload are always kept, under your name
 - If your sign-in runs out, saved figures are removed from a device you have not trusted. Unfinished typing waits for you, and nobody else can see it
 - Signing out without a connection works: the app closes straight away and finishes signing you out when it reconnects
