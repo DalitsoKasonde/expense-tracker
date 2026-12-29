@@ -313,6 +313,19 @@ func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
 		return ErrAccountHasBalance
 	}
 
+	// These cannot work without their account, and outlive its balance: a repaid
+	// loan opens again when more is borrowed, and a group starts another cycle.
+	var needed bool
+	if err := tx.QueryRow(ctx, `
+		select exists (select 1 from loans where liability_account_id = $1)
+		    or exists (select 1 from savings_groups where account_id = $1)
+	`, id).Scan(&needed); err != nil {
+		return err
+	}
+	if needed {
+		return ErrAccountNeeded
+	}
+
 	if transactionCount > 0 {
 		return closeAccount(ctx, tx, id, userID)
 	}
@@ -330,17 +343,6 @@ func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
 	if IsInvalidReference(err) {
 		if err := attempt.Rollback(ctx); err != nil {
 			return err
-		}
-		// These cannot work without their account, and would stay listed.
-		var needed bool
-		if err := tx.QueryRow(ctx, `
-			select exists (select 1 from loans where liability_account_id = $1)
-			    or exists (select 1 from savings_groups where account_id = $1)
-		`, id).Scan(&needed); err != nil {
-			return err
-		}
-		if needed {
-			return ErrAccountNeeded
 		}
 		return closeAccount(ctx, tx, id, userID)
 	}

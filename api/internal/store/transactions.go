@@ -273,6 +273,10 @@ func EntryReachesDestination(entryKind string) bool {
 
 // EntryAccounts lists the accounts whose balance an entry and its fee affect.
 func EntryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction) ([]string, error) {
+	return entryAccounts(ctx, tx, entry, "")
+}
+
+func entryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction, lockFee string) ([]string, error) {
 	accountIDs := []string{}
 	if entry.AccountID != "" {
 		accountIDs = append(accountIDs, entry.AccountID)
@@ -286,7 +290,7 @@ func EntryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction) ([]string,
 	// A fee can have been moved to another account by itself.
 	rows, err := tx.Query(ctx, `
 		select fee.account_id::text from transactions fee
-		where fee.account_id is not null and `+LinkedFeePredicate, entry.UserID, *entry.OriginEventID, entry.ID)
+		where fee.account_id is not null and `+LinkedFeePredicate+lockFee, entry.UserID, *entry.OriginEventID, entry.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -295,9 +299,9 @@ func EntryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction) ([]string,
 }
 
 // CheckEntryNotMoved is called once an entry's accounts are locked, to make sure
-// they are still the ones it is in. Another edit may have moved it meanwhile, to
-// an account that nobody has checked.
-func CheckEntryNotMoved(ctx context.Context, tx pgx.Tx, entry Transaction) error {
+// they are still the ones it and its fee are in. Another edit may have moved
+// either meanwhile, to an account that nobody has checked.
+func CheckEntryNotMoved(ctx context.Context, tx pgx.Tx, entry Transaction, locked []string) error {
 	var accountID, destinationID string
 	err := tx.QueryRow(ctx, `
 		select coalesce(account_id::text, ''), coalesce(destination_account_id::text, '')
@@ -314,6 +318,15 @@ func CheckEntryNotMoved(ctx context.Context, tx pgx.Tx, entry Transaction) error
 	}
 	if accountID != entry.AccountID || destinationID != expected {
 		return ErrEntryMoved
+	}
+	current, err := entryAccounts(ctx, tx, entry, " for update of fee")
+	if err != nil {
+		return err
+	}
+	for _, id := range current {
+		if !slices.Contains(locked, id) {
+			return ErrEntryMoved
+		}
 	}
 	return nil
 }
@@ -361,7 +374,7 @@ func (s *TransactionStore) DeleteEntry(ctx context.Context, entry Transaction) e
 	if slices.Contains(closed, true) {
 		return ErrEntryAccountClosed
 	}
-	if err := CheckEntryNotMoved(ctx, dbTx, entry); err != nil {
+	if err := CheckEntryNotMoved(ctx, dbTx, entry, accountIDs); err != nil {
 		return err
 	}
 

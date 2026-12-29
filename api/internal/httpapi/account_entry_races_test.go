@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -136,13 +137,19 @@ func TestAnEntryInTheWrongCurrencyCanBeMovedToARightAccount(t *testing.T) {
 // An edit checks the account it read. If the entry has moved on since, that check
 // says nothing about the account it is in now.
 func TestAnEntryMovedMeanwhileIsNotChanged(t *testing.T) {
-	for _, method := range []string{"PATCH", "DELETE"} {
-		t.Run(method, func(t *testing.T) {
+	for name, moved := range map[string]string{
+		"PATCH entry": `id = $1`, "DELETE entry": `id = $1`,
+		"PATCH fee": `origin_event_type = 'transaction_fee' and origin_event_id = (select origin_event_id from transactions where id = $1)`, "DELETE fee": `origin_event_type = 'transaction_fee' and origin_event_id = (select origin_event_id from transactions where id = $1)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			method, _, _ := strings.Cut(name, " ")
 			l := newLedger(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			first, second, third := l.account("First", "cash", 0), l.account("Second", "cash", 0), l.account("Third", "cash", 0)
-			id := l.id(l.send("POST", "/v1/transactions", "", l.expense(first, 100)), http.StatusCreated)
+			entry := l.expense(first, 100)
+			entry["transactionFee"] = 10
+			id := l.id(l.send("POST", "/v1/transactions", "", entry), http.StatusCreated)
 			gate, err := l.db.Begin(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -154,7 +161,7 @@ func TestAnEntryMovedMeanwhileIsNotChanged(t *testing.T) {
 			status := make(chan int, 1)
 			go func() { status <- l.send(method, "/v1/transactions/"+id, "", l.expense(third, 100)).Code }()
 			l.waitForBlocked(ctx, gate, 1, nil)
-			if _, err := gate.Exec(ctx, `update transactions set account_id = $2 where id = $1`, id, second); err != nil {
+			if _, err := gate.Exec(ctx, `update transactions set account_id = $2 where `+moved, id, second); err != nil {
 				t.Fatal(err)
 			}
 			if err := gate.Commit(ctx); err != nil {
@@ -163,7 +170,9 @@ func TestAnEntryMovedMeanwhileIsNotChanged(t *testing.T) {
 			if got := <-status; got != http.StatusConflict {
 				t.Errorf("status = %d, want a conflict", got)
 			}
-			l.wantBalance(second, -100)
+			if total := l.balance(first) + l.balance(second); total != -110 {
+				t.Errorf("the entry and its fee come to %d, want them left alone at -110", total)
+			}
 		})
 	}
 }
@@ -219,6 +228,23 @@ func TestMoneyDoesNotLandInAnAccountBeingClosed(t *testing.T) {
 			}
 			return request{"/v1/bonds/" + bond + "/cashflows/" + coupon + "/confirm", map[string]any{"cashAccountId": account, "grossAmountMinor": 600, "paymentDate": "2020-01-01"}}
 		},
+		"redemption": func(l *ledger, ctx context.Context, account string) request {
+			bond := l.maturedBond(ctx, "Repaid bond", "")
+			return request{"/v1/bonds/" + bond + "/redemption/confirm", map[string]any{"cashAccountId": account, "amountMinor": 12000, "paymentDate": "2020-01-06"}}
+		},
+		"bond purchase": func(_ *ledger, _ context.Context, account string) request {
+			return request{"/v1/bonds", map[string]any{
+				"name": "New bond", "currency": "ZMW", "cashAccountId": account, "principalMinor": 1000, "couponRateBps": 1000,
+				"issueDate": "2026-01-01", "maturityDate": "2030-01-01", "couponFrequencyPerYear": 2, "reinvestmentCutoffDate": "2029-01-01",
+			}}
+		},
+		"pocket interest": func(l *ledger, ctx context.Context, account string) request {
+			if _, err := l.db.Exec(ctx, `update accounts set account_type = 'savings' where id = $1`, account); err != nil {
+				l.t.Fatal(err)
+			}
+			pocket := l.id(l.send("POST", "/v1/savings-pockets", "", map[string]any{"existingAccountId": account, "name": "Pocket", "currency": "ZMW"}), http.StatusCreated)
+			return request{"/v1/savings-pockets/" + pocket + "/interest", map[string]any{"amountMinor": 100, "transactionDate": "2026-12-01"}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLedger(t)
@@ -247,6 +273,38 @@ func TestMoneyDoesNotLandInAnAccountBeingClosed(t *testing.T) {
 				t.Errorf("entries = %d in a closed account", got)
 			}
 		})
+	}
+}
+
+// Its balance is zero in between, which is when closing it used to be allowed.
+func TestARepaidLoanAndASharedOutGroupKeepTheirAccounts(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	wallet := l.account("Airtel", "cash", 5_000)
+	loan := l.loan("Lender", "ZMW", wallet, 100)
+	if response := l.send("POST", "/v1/loans/"+loan+"/repayments", "", map[string]any{
+		"cashAccountId": wallet, "amountMinor": 100, "currency": "ZMW", "transactionDate": "2026-02-01",
+	}); response.Code >= 300 {
+		t.Fatalf("repay: %d %s", response.Code, response.Body)
+	}
+	group := l.id(l.send("POST", "/v1/savings-groups", "", map[string]any{
+		"name": "Chilimba", "currency": "ZMW", "isShareoutGroup": true, "cycleStart": "2026-01-01", "cycleLengthMonths": 12,
+	}), http.StatusCreated)
+	var loanAccount, groupAccount string
+	if err := l.db.QueryRow(ctx, `
+		select (select liability_account_id from loans where id = $1), (select account_id from savings_groups where id = $2)
+	`, loan, group).Scan(&loanAccount, &groupAccount); err != nil {
+		t.Fatal(err)
+	}
+	for _, way := range [][2]string{{wallet, groupAccount}, {groupAccount, wallet}} {
+		entry := l.expense(way[0], 100)
+		entry["entryKind"], entry["destinationAccountId"] = "saving_transfer", way[1]
+		l.id(l.send("POST", "/v1/transactions", "", entry), http.StatusCreated)
+	}
+	for name, account := range map[string]string{"loan": loanAccount, "group": groupAccount} {
+		if response := l.send("DELETE", "/v1/accounts/"+account, "", nil); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "loan or savings group") {
+			t.Errorf("%s: %d %s", name, response.Code, response.Body)
+		}
 	}
 }
 
