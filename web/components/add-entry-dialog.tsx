@@ -105,6 +105,8 @@ type AddEntryDialogProps = {
   open: boolean;
   onClose: () => void;
   onSaved?: (entry: SavedEntry) => void;
+  /** Called in place of `onClose` when it closes because the entry is recorded. */
+  onFinished?: () => void;
   // Opening straight onto a kind (and, for lending, the person it concerns) is
   // what lets a row action mean one click instead of re-picking what the row
   // already says. Omitted, the dialog still opens on the kind picker.
@@ -113,9 +115,13 @@ type AddEntryDialogProps = {
   initialCounterpartyName?: string;
   /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
   tabs?: ReactNode;
+  /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
+  aside?: boolean;
+  /** Told whether there is anything here that closing would lose. */
+  onTyped?: (typed: boolean) => void;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false, onTyped }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -177,9 +183,13 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    const showing = open && !aside;
+    if (showing && !dialog.open) dialog.showModal();
+    if (!showing && dialog.open) dialog.close();
+  }, [open, aside]);
+
+  const typed = open && Boolean(formData.amount.trim() || formData.note.trim());
+  useEffect(() => onTyped?.(typed), [onTyped, typed]);
 
   useEffect(() => {
     if (!open || !session?.accessToken) {
@@ -831,7 +841,7 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
         document.getElementById("amount")?.focus();
         return;
       }
-      onClose();
+      (onFinished ?? onClose)();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Error creating entry");
     } finally {

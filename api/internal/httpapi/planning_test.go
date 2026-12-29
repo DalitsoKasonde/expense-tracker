@@ -379,6 +379,36 @@ func TestOnlyWhatIsSentChanges(t *testing.T) {
 	}
 }
 
+func TestATaskEditedElsewhereIsNotOverwritten(t *testing.T) {
+	l := newLedger(t)
+	id := l.plan("tasks", fields{"title": " Buy paper ", "details": "A4"})
+	path := "/v1/tasks/" + id
+	// The space after a word being typed is part of what was typed.
+	if got := answer[store.Task](l, l.send("PATCH", path, "", fields{"title": "Buy ", "typedOver": fields{"title": "Buy paper"}}), 200); got.Title != "Buy " {
+		t.Errorf("title = %q", got.Title)
+	}
+	for _, stale := range []fields{
+		{"title": "From the bus", "typedOver": fields{"title": "Buy paper"}},
+		{"title": "From the bus", "details": "A5", "typedOver": fields{"title": "Buy ", "details": "A3"}},
+	} {
+		if response := l.send("PATCH", path, "", stale); response.Code != 409 {
+			t.Errorf("%v = %d", stale, response.Code)
+		}
+	}
+	if got := answer[store.Task](l, l.send("GET", path, "", nil), 200); got.Title != "Buy " || got.Details != "A4" {
+		t.Errorf("a refused edit was saved: %+v", got)
+	}
+	// Nobody else's words are at stake, or the task is not there to change.
+	answer[store.Task](l, l.send("PATCH", path, "", fields{"details": "A5", "typedOver": fields{"details": "A4"}}), 200)
+	l.send("DELETE", path, "", nil)
+	if response := l.send("PATCH", path, "", fields{"details": "A6", "typedOver": fields{"details": "A5"}}); response.Code != 404 {
+		t.Errorf("a deleted task = %d", response.Code)
+	}
+	if response := l.send("PATCH", "/v1/tasks/"+l.plan("tasks", fields{"title": "x"}), "", fields{"title": "  "}); response.Code != 400 {
+		t.Errorf("a blank title = %d", response.Code)
+	}
+}
+
 func TestANoteEditedElsewhereIsNotOverwritten(t *testing.T) {
 	l := newLedger(t)
 	id := l.plan("notes", fields{"title": "Quotes", "body": "K185"})
@@ -580,14 +610,24 @@ func TestDeletingAProjectWhileItsTasksMove(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		codes := make(chan int, 5)
+		codes := make(chan int, 9)
 		for i := range 4 {
 			go func() {
 				codes <- l.send("POST", "/v1/tasks/"+ids[i]+"/move", "", fields{"status": "todo", "beforeId": ids[200+i]}).Code - 200
 			}()
 		}
+		for i := range 4 {
+			go func() {
+				// Refused once the project has gone, but never by a deadlock.
+				code := l.send("PATCH", "/v1/tasks/"+ids[300+i], "", fields{"projectId": project, "status": "doing"}).Code
+				if code == 400 {
+					code = 200
+				}
+				codes <- code - 200
+			}()
+		}
 		go func() { codes <- l.send("DELETE", "/v1/projects/"+project, "", nil).Code - 204 }()
-		for range 5 {
+		for range 9 {
 			if off := <-codes; off != 0 {
 				t.Errorf("one of them failed, by %d", off)
 			}

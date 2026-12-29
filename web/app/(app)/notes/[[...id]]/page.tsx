@@ -2,12 +2,14 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AddIcon, NotesIcon, PinIcon } from "@/components/nav-icons";
 import { NoteEditor } from "@/components/planning/note-editor";
 import { PlanPage, PlanSkeleton } from "@/components/planning/plan-page";
 import { AsyncErrorState, Button, Input } from "@/components/ui";
+import { newIdempotencyKey } from "@/lib/idempotency";
+import { allDrafts, isDraftHeld, NEW_NOTE, onDraftsChanged } from "@/lib/plan-drafts";
 import { noteName, whenSaved, type NoteSummary } from "@/lib/planning";
 import { usePlan } from "@/lib/use-planning";
 
@@ -36,15 +38,22 @@ export default function NotesPage() {
   }, [typed]);
 
   // Each new note is a form of its own, and keeps it once it has an address.
-  const [drafts, setDrafts] = useState(0);
+  // Its key is in the address, so that coming back finds the same one.
+  const [freshKey] = useState(newIdempotencyKey);
+  const asked = useSearchParams();
+  const newKey = asked?.get("draft") || freshKey;
+  const project = asked?.get("project") ?? "";
+  const waiting = useWaitingNotes();
   const created = useRef<{ id: string; form: string } | null>(null);
-  const form = open === "new" ? `new-${drafts}` : created.current?.id === open ? created.current?.form : open;
+  const form = open === "new" ? `new-${newKey}` : created.current?.id === open ? created.current?.form : open;
 
   // There is room for a note beside the list, so one is open from the start. It
   // is chosen once: the list reorders as notes are saved, and the note being
   // read must not change with it.
   const [beside, setBeside] = useState<string | null>(null);
-  const firstId = data?.notes[0]?.id;
+  // The list can still hold a note that was deleted a moment ago.
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const firstId = data?.notes.find((note) => note.id !== deleted)?.id;
   useEffect(() => {
     if (!open && !beside && firstId && window.matchMedia(WIDE).matches) setBeside(firstId);
   }, [open, beside, firstId]);
@@ -52,15 +61,15 @@ export default function NotesPage() {
 
   const pinned = data?.notes.filter((note) => note.pinned) ?? [];
   const others = data?.notes.filter((note) => !note.pinned) ?? [];
-  const empty = data && !data.notes.length && !search;
+  const empty = data && !data.notes.length && !search && !waiting.length;
 
-  function startNote() {
-    setDrafts((count) => count + 1);
-    router.push("/notes/new" as Route);
+  function startNote(key = newIdempotencyKey()) {
+    // Not a page to fetch: it is this one, and it has to open without a connection.
+    window.history.pushState(null, "", `/notes/new?draft=${encodeURIComponent(key)}`);
   }
 
   return (
-    <PlanPage title="Notes" action={<Button variant="ghost" onClick={startNote}><AddIcon className="size-4" aria-hidden="true" />New note</Button>}>
+    <PlanPage title="Notes" action={<Button variant="ghost" onClick={() => startNote()}><AddIcon className="size-4" aria-hidden="true" />New note</Button>}>
       {loading ? <PlanSkeleton /> : null}
       {error ? <AsyncErrorState title="We couldn't load your notes" description="They are safe. Check your connection and try again." onRetry={() => void reload()} /> : null}
       {empty && !shown ? (
@@ -68,7 +77,7 @@ export default function NotesPage() {
           <NotesIcon aria-hidden="true" />
           <h2 className="planHeading">No notes yet</h2>
           <p>Write down anything worth finding again. A note can belong to a project, or to nothing.</p>
-          <Button onClick={startNote}>Write a note</Button>
+          <Button onClick={() => startNote()}>Write a note</Button>
         </div>
       ) : null}
       <div className={`noteColumns${open ? " has-open" : ""}`}>
@@ -76,6 +85,21 @@ export default function NotesPage() {
           <div className="noteList">
             <Input type="search" aria-label="Search notes" placeholder="Search notes" value={typed} onChange={(event) => setTyped(event.target.value)} />
             {search && !data.notes.length ? <p className="text-sm text-on-surface-soft">Nothing found for &ldquo;{search}&rdquo;.</p> : null}
+            {waiting.length ? (
+              <section aria-label="Not saved yet" className="grid grid-cols-1 gap-2">
+                <h2 className="planHeading">Not saved yet</h2>
+                <ul className="card noteCards">
+                  {waiting.map(({ key, name }) => (
+                    <li key={key}>
+                      <button type="button" onClick={() => startNote(key)}>
+                        <span className="block truncate font-semibold text-on-surface">{name}</span>
+                        <span className="block">On this device only</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             <NoteGroup name="Pinned" notes={pinned} open={shown} />
             <NoteGroup name="Notes" notes={others} open={shown} />
             {data.hasMore && limit < 500 ? <Button variant="ghost" onClick={() => setLimit((now) => Math.min(500, now + STEP))}>Show more</Button> : null}
@@ -86,12 +110,14 @@ export default function NotesPage() {
           <NoteEditor
             key={open ? form : beside}
             id={shown === "new" ? null : shown}
-            projectId={open === "new" && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("project") ?? "" : ""}
+            newKey={newKey}
+            projectId={open === "new" ? project : ""}
             onCreated={(id) => {
-              created.current = { id, form: `new-${drafts}` };
+              created.current = { id, form: `new-${newKey}` };
               window.history.replaceState(null, "", `/notes/${id}`);
             }}
             onDeleted={() => {
+              setDeleted(shown);
               setBeside(null);
               router.replace("/notes" as Route);
             }}
@@ -100,6 +126,23 @@ export default function NotesPage() {
       </div>
     </PlanPage>
   );
+}
+
+/** New notes written on this device that the server has not had yet, but for the one that is open. */
+function useWaitingNotes() {
+  const [notes, setNotes] = useState<Array<{ key: string; name: string }>>([]);
+  useEffect(() => {
+    const look = () => {
+      const found = Object.entries(allDrafts()).filter(([id]) => id.startsWith(NEW_NOTE) && !isDraftHeld(id)).map(([id, { fields }]) => ({
+        key: id.slice(NEW_NOTE.length), name: noteName({ title: fields.title ?? "", preview: fields.body ?? "" }),
+      }));
+      // Typing in any note comes through here; only a different list is news.
+      setNotes((now) => (JSON.stringify(now) === JSON.stringify(found) ? now : found));
+    };
+    look();
+    return onDraftsChanged(look);
+  }, []);
+  return notes;
 }
 
 function NoteGroup({ name, notes, open }: { name: string; notes: NoteSummary[]; open: string | null }) {

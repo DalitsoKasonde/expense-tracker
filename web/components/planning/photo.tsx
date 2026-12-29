@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { GoalsIcon } from "@/components/nav-icons";
+import { VisionIcon } from "@/components/nav-icons";
 import { usePhoto, usePhotoChange } from "@/lib/use-photo";
 
 /** A goal's photo. Until there is one, the sky from Today stands in for it. */
@@ -9,7 +9,7 @@ export function GoalPhoto({ id }: { id: string | null }) {
   const url = usePhoto(id);
   return (
     <div className="goalPhoto" aria-hidden="true" style={url ? { backgroundImage: `url("${url}")` } : undefined}>
-      {id ? null : <GoalsIcon />}
+      {id ? null : <VisionIcon />}
     </div>
   );
 }

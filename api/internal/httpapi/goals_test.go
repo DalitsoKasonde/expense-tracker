@@ -57,6 +57,30 @@ func TestAGoalSaysWhatComesNext(t *testing.T) {
 	}
 }
 
+func TestAGoalEditedElsewhereIsNotOverwritten(t *testing.T) {
+	l := newLedger(t)
+	id := l.plan("goals", fields{"name": "Garden", "reason": "Quiet"})
+	edit := func(body fields) int { return l.send("PATCH", "/v1/goals/"+id, "", body).Code }
+
+	// Saved while being typed, so the space before the next word has to stay.
+	if code := edit(fields{"name": "Garden ", "typedOver": fields{"name": "Garden"}}); code != 200 || l.goal(id).Name != "Garden " {
+		t.Errorf("a trailing space: %d %q", code, l.goal(id).Name)
+	}
+	if code := edit(fields{"name": "Mine", "typedOver": fields{"name": "Garden"}}); code != 409 || l.goal(id).Name != "Garden " {
+		t.Errorf("typed over older words: %d %q", code, l.goal(id).Name)
+	}
+	// Different words are not in each other's way, and neither is reaching it.
+	if code := edit(fields{"reason": "Somewhere quiet", "typedOver": fields{"reason": "Quiet"}}); code != 200 {
+		t.Errorf("the other field: %d", code)
+	}
+	if code := edit(fields{"reached": true}); code != 200 {
+		t.Errorf("reaching it: %d", code)
+	}
+	if code := edit(fields{"name": "  "}); code != 400 {
+		t.Errorf("an empty name: %d", code)
+	}
+}
+
 func TestAReachedGoalLeavesToday(t *testing.T) {
 	l := newLedger(t)
 	first, second := l.plan("goals", fields{"name": "First"}), l.plan("goals", fields{"name": "Second"})

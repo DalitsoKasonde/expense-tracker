@@ -3,7 +3,8 @@
 import { signOut as nextAuthSignOut } from "next-auth/react";
 import { getApiBaseUrl } from "./client-api";
 import { deleteSavedPages, releaseDevice } from "./device-data";
-import { beginSignOut, completeSignOut, deviceUser, signingOutUser, signOutPending } from "./device-user";
+import { beginSignOut, completeSignOut, deviceUser, signingOutUser, signOutPending, trustedUsers } from "./device-user";
+import { allDrafts } from "./plan-drafts";
 
 type Credentials = {
   email: string;
@@ -117,6 +118,11 @@ async function runSignOut() {
 }
 
 export async function signOutEverywhere() {
+  // Words the server has never had exist nowhere else, and signing out clears
+  // them from a device that is not trusted.
+  const owner = deviceUser();
+  if (owner && !trustedUsers().includes(owner) && Object.keys(allDrafts()).length
+    && !window.confirm("Some words you typed in a task, goal or note are not saved yet, and signing out will delete them from this device. Sign out anyway?")) return;
   beginSignOut();
   await finishSignOut();
 }

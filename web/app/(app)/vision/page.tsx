@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AddIcon, GoalsIcon } from "@/components/nav-icons";
+import { AddIcon, VisionIcon } from "@/components/nav-icons";
 import { GoalBoard, GoalRow } from "@/components/planning/goal-board";
 import { GoalDialog } from "@/components/planning/goal-dialog";
 import { PlanAlert, PlanPage, PlanSection, PlanSkeleton } from "@/components/planning/plan-page";
@@ -23,7 +23,7 @@ export default function GoalsPage() {
       {error ? <AsyncErrorState title="We couldn't load your goals" description="They are safe. Check your connection and try again." onRetry={() => void reload()} /> : null}
       {data && !ahead.length ? (
         <div className="planEmpty">
-          <GoalsIcon aria-hidden="true" />
+          <VisionIcon aria-hidden="true" />
           <h2 className="planHeading">{reached.length ? "What comes next?" : "What are you working towards?"}</h2>
           <p>Start with the one you think about most. Give it a photo, and add the steps as you find them.</p>
           <Button onClick={() => setAdding(true)}>Add a goal</Button>

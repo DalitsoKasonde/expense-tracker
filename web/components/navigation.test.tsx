@@ -44,6 +44,13 @@ describe("Expenses navigation", () => {
     expect(mocks.signOut).toHaveBeenCalledTimes(1);
   });
 
+  it("reaches Goals from the top of Today on a phone", () => {
+    mocks.path = "/vision";
+    render(<><BottomNav /><SectionTabs /></>);
+    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute("aria-current", "page");
+    for (const link of screen.getAllByRole("link", { name: "Today" })) expect(link).not.toHaveAttribute("aria-current", "page");
+  });
+
   it("keeps the money pages out of the sidebar until Money is open", () => {
     mocks.path = "/tasks";
     render(<><SidebarNav /><SectionTabs /></>);
@@ -52,7 +59,7 @@ describe("Expenses navigation", () => {
 
   it("keeps every money page reachable on a phone", () => {
     render(<><SectionTabs /><MorePage /></>);
-    for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Goals/, /Imports/, /Settings/]) {
+    for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Savings goals/, /Imports/, /Settings/]) {
       expect(screen.getByRole("link", { name: destination })).toBeInTheDocument();
     }
   });

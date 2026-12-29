@@ -3,6 +3,7 @@ import { getAuthSession } from "@/lib/auth";
 import { apiFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import { BottomNav } from "@/components/bottom-nav";
+import { DraftSender } from "@/components/planning/draft-sender";
 import { SectionTabs } from "@/components/section-tabs";
 import { SidebarNav } from "@/components/sidebar-nav";
 import { PreferenceThemeSync } from "@/components/preference-theme-sync";
@@ -79,6 +80,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <div className="appContent min-w-0">
           <TopNav initials={initials} email={session.user?.email} />
           <SectionTabs />
+          <DraftSender />
           {children}
           <footer className="appFooter" aria-label="Application version">
             Expenses v{packageMetadata.version} · <Link href="/privacy">Privacy</Link>

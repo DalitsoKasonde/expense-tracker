@@ -101,7 +101,7 @@
   --photo-ink: #ffffff;
 
   /* Modal scrim. One value, read by every dialog backdrop. */
-    --overlay: rgba(7, 18, 37, 0.55);
+  --overlay: rgba(7, 18, 37, 0.55);
 
   /* --- Radius scale (architectural, restrained)
      full is reserved for truly circular semantics only. --- */
@@ -3739,10 +3739,14 @@ a.card:hover {
 .noteEditor { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
 .noteList { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; }
 .appShell .noteCards { padding: 4px; }
-.noteCards a { display: block; padding: 11px 12px; border-radius: var(--radius-md); color: var(--text-muted); font-size: 12px; }
+.noteCards :is(a, button) { display: block; width: 100%; text-align: left; padding: 11px 12px; border-radius: var(--radius-md); color: var(--text-muted); font-size: 12px; }
 .noteCards a > span:first-child { font-size: 14px; }
-.noteCards a:hover { background: var(--surface-soft); }
+.noteCards :is(a, button):hover { background: var(--surface-soft); }
 .noteCards a.is-open { background: var(--primary-softer); }
+
+.draftNotice { margin: 14px 16px 0; padding: 12px 16px; border-radius: var(--radius-md); background: var(--warning-soft); color: var(--text-strong); font-size: 14px; }
+
+.draftNotice .planLink { color: inherit; text-decoration: underline; }
 
 .noteConflict { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--warning); border-radius: var(--radius-lg); background: var(--warning-soft); }
 .appShell .conflictVersion { padding: 12px 14px; }

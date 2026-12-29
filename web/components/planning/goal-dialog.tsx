@@ -19,12 +19,15 @@ export function GoalDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const { clear: clearPhoto } = photo;
   const [form, setForm] = useState(blank);
   const [file, setFile] = useState<File | null>(null);
+  // The goal, once it is saved and only its photo is not.
+  const [made, setMade] = useState("");
   const key = useRef("");
 
   useEffect(() => {
     if (!open) return;
     setForm(blank);
     setFile(null);
+    setMade("");
     // One for each time the form is opened: trying again must not make two.
     key.current = newIdempotencyKey();
     clearError();
@@ -35,28 +38,33 @@ export function GoalDialog({ open, onClose }: { open: boolean; onClose: () => vo
     <FormDialog
       open={open}
       title="New goal"
-      submitLabel="Save goal"
+      submitLabel={made ? "Try the photo again" : "Save goal"}
       pending={saving || photo.busy}
       error={error || (photo.error ? `Your goal is saved, but not its photo. ${photo.error}` : "")}
       onClose={onClose}
       onSubmit={async (event) => {
         event.preventDefault();
-        const answer = await change<GoalDetail>("/v1/goals", { method: "POST", body: form, key: key.current });
-        // Saving again after the photo failed finds the same goal, by its key.
-        if (!answer.saved || (file && !(await photo.choose(file, `/v1/goals/${answer.result.id}/photo`)))) return;
+        let id = made;
+        if (!id) {
+          const answer = await change<GoalDetail>("/v1/goals", { method: "POST", body: form, key: key.current });
+          if (!answer.saved) return;
+          id = answer.result.id;
+          setMade(id);
+        }
+        if (file && !(await photo.choose(file, `/v1/goals/${id}/photo`))) return;
         onClose();
-        router.push(`/vision/${answer.result.id}` as Route);
+        router.push(`/vision/${id}` as Route);
       }}
     >
       <div className="grid gap-4">
         <Field label="Goal">
-          {(props) => <Input {...props} required maxLength={200} placeholder="What do you want to have done?" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}
+          {(props) => <Input {...props} required disabled={!!made} maxLength={200} placeholder="What do you want to have done?" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}
         </Field>
         <Field label="Why it matters">
-          {(props) => <Textarea {...props} maxLength={2000} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />}
+          {(props) => <Textarea {...props} disabled={!!made} maxLength={2000} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />}
         </Field>
         <Field label="First step, if you know it">
-          {(props) => <Input {...props} maxLength={300} value={form.firstStep} onChange={(event) => setForm({ ...form, firstStep: event.target.value })} />}
+          {(props) => <Input {...props} disabled={!!made} maxLength={300} value={form.firstStep} onChange={(event) => setForm({ ...form, firstStep: event.target.value })} />}
         </Field>
         <div className="flex flex-wrap items-center gap-3">
           <ChoosePhoto className={buttonClass({ variant: "ghost", size: "sm" })} onChoose={setFile}>{file ? "Choose another photo" : "Add a photo"}</ChoosePhoto>

@@ -122,7 +122,7 @@ func buildDigestDocument(recipient store.DigestRecipient, insight monthlyInsight
 			{Label: "Invested", Value: formatMinorAsMoney(insight.Investments, currency)},
 			{Label: "Free cash flow", Value: formatMinorAsMoney(insight.FreeCashFlow, currency)},
 		},
-		mail.Button{Label: "Open Inscribed Expenses", URL: publicURL + "/today"},
+		mail.Button{Label: "Open Inscribed Expenses", URL: publicURL + "/finance"},
 	)
 
 	return mail.Document{

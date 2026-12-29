@@ -68,6 +68,7 @@ export type Goal = {
   nextStep: string | null;
   stepCount: number;
   doneStepCount: number;
+  updatedAt: string;
 };
 
 export type GoalStep = { id: string; title: string; done: boolean };

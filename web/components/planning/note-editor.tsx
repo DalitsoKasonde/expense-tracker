@@ -13,7 +13,7 @@ import { AsyncErrorState, buttonClass, ConfirmationDialog, EmptyState, LoadingSk
 import { ApiRequestError, isApiNotFound } from "@/lib/api-error";
 import { useApiCall } from "@/lib/client-api";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { writeDraft } from "@/lib/plan-drafts";
+import { NEW_NOTE, writeDraft } from "@/lib/plan-drafts";
 import { notifyPlanningChanged } from "@/lib/planning-bus";
 import { whenSaved, type Note } from "@/lib/planning";
 import { useAutosave } from "@/lib/use-autosave";
@@ -29,9 +29,10 @@ const blankNote = (projectId: string): Note => ({ id: "", projectId: projectId |
  * Every save names the version it started from, so a note also open on another
  * device is never overwritten: the server refuses, and the person chooses.
  */
-export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
-  /** Null for a note that has not been written yet. */
+export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDeleted }: {
+  /** Null for a note that has not been written yet, which `newKey` then names. */
   id: string | null;
+  newKey?: string;
   projectId?: string;
   onCreated: (id: string) => void;
   onDeleted: () => void;
@@ -44,16 +45,18 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
   const filing = usePlanChange();
   const copying = usePlanChange();
   const removal = usePlanChange();
-  const copyKey = useRef(newIdempotencyKey());
+  // Like a new note's first save: repeated as it was until it is answered.
+  const copy = useRef<{ key: string; body: Words & { projectId: string } } | null>(null);
 
   // What the next save needs, read when it runs and not when it was typed.
   const saved = useRef<Note | null>(note);
   saved.current = note;
   const version = useRef(0);
   const noteId = useRef(id ?? "");
+  const key = useRef(newKey);
   // The first save of a new note, repeated word for word until it is answered:
   // that is how the server knows a lost answer from a second note.
-  const first = useRef<{ key: string; words: Words } | null>(null);
+  const first = useRef<(Words & { projectId: string }) | null>(null);
   // Sent, but the answer never came, so it may or may not have been saved.
   const unanswered = useRef<Words | null>(null);
 
@@ -69,7 +72,7 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
       adopt(await apiCall<Note>(`/v1/notes/${noteId.current}`, { method: "PATCH", body: { ...fields, version: version.current } }));
       unanswered.current = null;
     } catch (error) {
-      if (!(error instanceof ApiRequestError)) unanswered.current = words;
+      if (!(error instanceof ApiRequestError) || error.status >= 500) unanswered.current = words;
       if (!(error instanceof ApiRequestError) || error.status !== 409) throw error;
       const theirs = await apiCall<Note>(`/v1/notes/${noteId.current}`, { keepCopy: false });
       // The other device was this one: the save worked and its answer was lost.
@@ -84,6 +87,12 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
     }
   }
 
+  async function file(body: { pinned?: boolean; projectId?: string }) {
+    const answer = await filing.change<Note>(`/v1/notes/${noteId.current}`, { method: "PATCH", body });
+    // Only what was asked for: the words may be newer than the ones on screen.
+    if (answer.saved) setNote((now) => now && { ...now, pinned: answer.result.pinned, projectId: answer.result.projectId, projectName: answer.result.projectName });
+  }
+
   async function save(fields: Record<string, string>) {
     const base = saved.current!;
     const words = { title: fields.title ?? base.title, body: fields.body ?? base.body };
@@ -92,28 +101,48 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
     } else {
       // Typed and rubbed out again: there is nothing to keep.
       if (!words.title.trim() && !words.body.trim()) return;
-      first.current ??= { key: newIdempotencyKey(), words };
+      first.current ??= { ...words, projectId: base.projectId ?? "" };
+      typing.keep();
       let created: Note;
       try {
         created = await apiCall<Note>("/v1/notes", {
-          method: "POST", body: { ...first.current.words, projectId: base.projectId ?? "" }, headers: { "X-Idempotency-Key": first.current.key },
+          method: "POST", body: first.current, headers: { "X-Idempotency-Key": key.current },
         });
       } catch (error) {
         // Refused, so nothing was saved and the next try may say something else.
-        if (error instanceof ApiRequestError && error.status < 500) first.current = null;
+        // Not signed in, too many tries and still busy say nothing about an earlier one.
+        if (error instanceof ApiRequestError && error.status < 500 && ![401, 429].includes(error.status)) first.current = null;
+        if (error instanceof ApiRequestError && error.status === 409) {
+          // The key belongs to a note that said something else, so this is another one.
+          writeDraft(`${NEW_NOTE}${key.current}`, null);
+          key.current = newIdempotencyKey();
+          typing.keep();
+          return save(fields);
+        }
         throw error;
       }
-      // From here on, what is unsaved is kept under the note's own name.
-      writeDraft("note:new", null);
+      const sent = first.current;
+      const filedAs = saved.current!.projectId ?? "";
       adopt(created);
-      onCreated(created.id);
+      // The first save made version 1. If the answer was a long time coming,
+      // another device may have written over it since.
+      if (!sameWords(created, sent)) version.current = 1;
+      // From here on, what is unsaved is kept under the note's own name.
+      typing.keep();
+      writeDraft(`${NEW_NOTE}${key.current}`, null);
       if (!sameWords(created, words)) await update(words, words);
+      // Filed somewhere else while the first save was on its way.
+      if (filedAs !== sent.projectId) await file({ projectId: filedAs });
+      announce();
     }
     notifyPlanningChanged();
   }
 
   const isNew = !note?.id;
-  const typing = useAutosave(() => `note:${noteId.current || "new"}`, save, { version: () => version.current, paused: conflict !== null });
+  const typing = useAutosave(() => (noteId.current ? `note:${noteId.current}` : `${NEW_NOTE}${key.current}`), save, {
+    extra: () => (noteId.current ? { version: version.current } : { first: first.current ?? undefined, projectId: saved.current?.projectId ?? "" }),
+    paused: conflict !== null,
+  });
   const { restore, flush, state } = typing;
 
   // The server's copy, whenever a newer one arrives and nothing here is unsaved.
@@ -124,13 +153,40 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
     const now = saved.current;
     if (!now) {
       adopt(next);
-      const typedOver = restore();
-      if (typedOver !== null) version.current = typedOver;
+      version.current = restore()?.version ?? next.version;
     } else if (next.version > version.current ? state === "saved" : next.version === version.current) {
       adopt(next);
     }
   }, [adopt, loaded.data, restore, state]);
-  useEffect(() => { if (!id) restore(); }, [id, restore]);
+  useEffect(() => {
+    const kept = id ? null : restore();
+    if (!kept) return;
+    first.current = kept.first ?? null;
+    if (kept.projectId) setNote((now) => now && { ...now, projectId: kept.projectId! });
+  }, [id, restore]);
+
+  // Giving the page the new note's address must not undo a move to another page,
+  // which can be under way before this one has gone.
+  const article = useRef<HTMLElement>(null);
+  const leaving = useRef(false);
+  useEffect(() => {
+    leaving.current = false;
+    const onClick = (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      if ((event.target as Element | null)?.closest?.("a[href]") && !article.current?.contains(event.target as Node)) leaving.current = true;
+    };
+    const onBack = () => { leaving.current = true; };
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("popstate", onBack);
+    return () => {
+      leaving.current = true;
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("popstate", onBack);
+    };
+  }, []);
+  function announce() {
+    if (!leaving.current) onCreated(noteId.current);
+  }
   useEffect(() => { if (!conflict) void flush(); }, [conflict, flush]);
 
   if (!note) {
@@ -141,14 +197,9 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
   }
 
   const mine = { title: typing.draft.title ?? note.title, body: typing.draft.body ?? note.body };
-  const file = async (body: { pinned?: boolean; projectId?: string }) => {
-    const answer = await filing.change<Note>(`/v1/notes/${note.id}`, { method: "PATCH", body });
-    // Only what was asked for: the words may be newer than the ones on screen.
-    if (answer.saved) setNote((now) => now && { ...now, pinned: answer.result.pinned, projectId: answer.result.projectId, projectName: answer.result.projectName });
-  };
 
   return (
-    <article className="noteEditor">
+    <article className="noteEditor" ref={article}>
       {conflict ? (
         <NoteConflict
           mine={mine}
@@ -157,19 +208,30 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
           error={copying.error}
           onKeepBoth={async () => {
             const title = mine.title.trim() ? `${mine.title.trim().slice(0, 290)} (copy)` : "";
-            const { saved: kept } = await copying.change("/v1/notes", { method: "POST", key: copyKey.current, body: { title, body: mine.body, projectId: note.projectId ?? "" } });
-            if (!kept) return;
-            copyKey.current = newIdempotencyKey();
+            const words = { title, body: mine.body };
+            copy.current ??= { key: newIdempotencyKey(), body: { ...words, projectId: note.projectId ?? "" } };
+            const sent = copy.current;
+            const made = await copying.change<Note>("/v1/notes", { method: "POST", ...sent });
+            // Refused, so there is no copy yet and the next try may say something else.
+            if (!made.saved && made.refused) copy.current = null;
+            if (!made.saved) return;
+            if (!sameWords(sent.body, words)) {
+              const { saved: caughtUp } = await copying.change(`/v1/notes/${made.result.id}`, { method: "PATCH", body: { ...words, version: made.result.version } });
+              if (!caughtUp) return;
+            }
+            copy.current = null;
             typing.discard();
             adopt(conflict);
             setConflict(null);
           }}
           onUseMine={() => {
+            copy.current = null;
             typing.edit(mine);
             version.current = conflict.version;
             setConflict(null);
           }}
           onUseTheirs={() => {
+            copy.current = null;
             typing.discard();
             adopt(conflict);
             setConflict(null);
@@ -177,7 +239,7 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
         />
       ) : null}
       <div className="flex items-start gap-3">
-        <GrowingTextarea aria-label="Title" placeholder="Title" className="titleField" maxLength={300} value={mine.title}
+        <GrowingTextarea aria-label="Title" placeholder="Title" className="titleField" maxLength={300} value={mine.title} readOnly={copying.saving}
           onChange={(event) => typing.edit({ title: event.target.value.replace(/\n+/g, " ") })}
           onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
           onBlur={() => void flush()} />
@@ -189,13 +251,18 @@ export function NoteEditor({ id, projectId = "", onCreated, onDeleted }: {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <ProjectSelect label="Project" className="noteProject" value={note.projectId ?? ""} name={note.projectName}
-          onChange={(next) => (isNew ? setNote({ ...note, projectId: next || null }) : void file({ projectId: next }))} />
+          onChange={(next) => {
+            if (!isNew) return void file({ projectId: next });
+            saved.current = { ...note, projectId: next || null };
+            setNote(saved.current);
+            typing.keep();
+          }} />
         {conflict ? <p className="text-xs text-on-surface-soft">Not saved yet</p> : (
           <SaveState state={state} error={typing.error} saved={isNew ? "Saved as you type" : `Saved ${whenSaved(note.updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`} onRetry={() => void flush()} />
         )}
       </div>
       <PlanAlert message={filing.error} />
-      <GrowingTextarea aria-label="Note" placeholder="Write something" className="noteBody" maxLength={100_000} value={mine.body}
+      <GrowingTextarea aria-label="Note" placeholder="Write something" className="noteBody" maxLength={100_000} value={mine.body} readOnly={copying.saving}
         onChange={(event) => typing.edit({ body: event.target.value })} onBlur={() => void flush()} />
       {isNew ? null : <button type="button" className="planLink is-danger justify-self-start" onClick={() => setDeleting(true)}>Delete note</button>}
       <ConfirmationDialog

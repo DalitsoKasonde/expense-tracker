@@ -298,7 +298,7 @@ export function FinanceIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function GoalsIcon(props: SVGProps<SVGSVGElement>) {
+export function VisionIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...outline} {...props}>
       <path d="M6 21V4M6 5h12l-2.5 4L18 13H6" />

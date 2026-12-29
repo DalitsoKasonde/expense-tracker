@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"image/jpeg"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -61,6 +62,11 @@ type GoalInput struct {
 	Reached *bool   `json:"reached,omitempty"`
 	// Only when creating.
 	FirstStep *string `json:"firstStep,omitempty"`
+	// Only when changing: as in TaskInput.
+	TypedOver struct {
+		Name   *string `json:"name,omitempty"`
+		Reason *string `json:"reason,omitempty"`
+	} `json:"typedOver,omitzero"`
 }
 
 type GoalStepInput struct {
@@ -72,7 +78,7 @@ type GoalStepInput struct {
 
 func (input *GoalInput) check() error {
 	return errors.Join(
-		checkText("goal", input.Name, 200, true),
+		checkTyped("goal", input.Name, 200),
 		checkText("why it matters", input.Reason, 2000, false),
 		checkText("first step", input.FirstStep, 300, false),
 	)
@@ -118,6 +124,7 @@ func (s *PlanningStore) CreateGoal(ctx context.Context, tx pgx.Tx, userID string
 	if input.Name == nil {
 		return "", invalid("goal is required")
 	}
+	*input.Name = strings.TrimSpace(*input.Name)
 	if err := input.check(); err != nil {
 		return "", err
 	}
@@ -154,17 +161,22 @@ func (s *PlanningStore) UpdateGoal(ctx context.Context, userID, id string, input
 	if err := input.check(); err != nil {
 		return GoalDetail{}, err
 	}
-	if err := s.change(ctx, `
+	tag, err := s.db.Exec(ctx, `
 		update goals
 		set name = coalesce($3, name), reason = coalesce($4, reason),
 		    -- Said twice, it keeps the day it was first reached.
 		    reached_at = case when $5::bool is null then reached_at when $5 then coalesce(reached_at, now()) end,
 		    updated_at = now()
-		where user_id = $1 and id = $2
-	`, userID, id, input.Name, input.Reason, input.Reached); err != nil {
-		return GoalDetail{}, err
+		where user_id = $1 and id = $2 and ($6::text is null or name = $6) and ($7::text is null or reason = $7)
+	`, userID, id, input.Name, input.Reason, input.Reached, input.TypedOver.Name, input.TypedOver.Reason)
+	if err != nil {
+		return GoalDetail{}, planningError(err)
 	}
-	return s.Goal(ctx, userID, id)
+	goal, err := s.Goal(ctx, userID, id)
+	if err == nil && tag.RowsAffected() == 0 {
+		err = ErrGoalChanged
+	}
+	return goal, err
 }
 
 // DeleteGoal takes its steps and its photo with it.

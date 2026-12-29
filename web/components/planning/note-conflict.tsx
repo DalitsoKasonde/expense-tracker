@@ -1,17 +1,19 @@
 "use client";
 
 import { Button } from "@/components/ui";
-import { changedPart, clockTime, type Note } from "@/lib/planning";
+import { changedPart, clockTime } from "@/lib/planning";
 
 const words = (note: { title: string; body: string }) => [note.title, note.body].filter(Boolean).join("\n");
 
-/** Both versions of a note edited in two places, and what to do about it. */
-export function NoteConflict({ mine, theirs, busy, error, onKeepBoth, onUseMine, onUseTheirs }: {
+/** Both versions of something written in two places, and what to do about it. */
+export function NoteConflict({ what = "note", mine, theirs, busy, error, onKeepBoth, onUseMine, onUseTheirs }: {
+  what?: "note" | "task" | "goal";
   mine: { title: string; body: string };
-  theirs: Note;
-  busy: boolean;
-  error: string;
-  onKeepBoth: () => void;
+  theirs: { title: string; body: string; updatedAt: string };
+  busy?: boolean;
+  error?: string;
+  /** Only a note can become two. */
+  onKeepBoth?: () => void;
   onUseMine: () => void;
   onUseTheirs: () => void;
 }) {
@@ -22,7 +24,7 @@ export function NoteConflict({ mine, theirs, busy, error, onKeepBoth, onUseMine,
   return (
     <section role="alertdialog" aria-label="Changed on another device" className="noteConflict">
       <h2 className="planHeading">Changed on another device</h2>
-      <p className="text-sm">This note was saved somewhere else while you were editing it here. Both versions are safe.</p>
+      <p className="text-sm">This {what} was saved somewhere else while you were editing it here. Both versions are safe.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {versions.map((version) => (
           <div key={version.name} className="card conflictVersion min-w-0">
@@ -35,8 +37,8 @@ export function NoteConflict({ mine, theirs, busy, error, onKeepBoth, onUseMine,
       </div>
       {error ? <p role="alert" className="text-sm font-semibold text-negative">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={onKeepBoth}>Keep both</Button>
-        <Button variant="ghost" disabled={busy} onClick={onUseMine}>Use this device&apos;s</Button>
+        {onKeepBoth ? <Button disabled={busy} onClick={onKeepBoth}>Keep both</Button> : null}
+        <Button variant={onKeepBoth ? "ghost" : "primary"} disabled={busy} onClick={onUseMine}>Use this device&apos;s</Button>
         <Button variant="ghost" disabled={busy} onClick={onUseTheirs}>Use the other one</Button>
       </div>
     </section>
