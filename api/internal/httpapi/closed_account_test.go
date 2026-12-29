@@ -104,7 +104,8 @@ func TestAClosedAccountsPastIsNotRewritten(t *testing.T) {
 
 func TestAShareOutGoesToAnOpenAccountInItsCurrencyOnce(t *testing.T) {
 	l := newLedger(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 	wallet, old, dollars := l.account("Airtel", "cash", 5_000), l.account("Old wallet", "cash", 0), l.currencyAccount("Dollars", "USD", 0)
 	group := l.id(l.send("POST", "/v1/savings-groups", "", map[string]any{
 		"name": "Chilimba", "currency": "ZMW", "isShareoutGroup": true, "cycleStart": "2026-01-01", "cycleLengthMonths": 12,
@@ -130,10 +131,23 @@ func TestAShareOutGoesToAnOpenAccountInItsCurrencyOnce(t *testing.T) {
 		}
 	}
 
-	// Sent twice at once, as a double tap does.
+	// Sent twice at once, as a double tap does, by a version of the app that names
+	// no key. The wallet is held until both have read the group.
+	gate, err := l.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback(context.Background())
+	if _, err := gate.Exec(ctx, `select 1 from accounts where id = $1 for update`, wallet); err != nil {
+		t.Fatal(err)
+	}
 	statuses := make(chan int, 2)
 	for range 2 {
 		go func() { statuses <- shareOut(wallet, "ZMW") }()
+	}
+	l.waitForBlocked(ctx, gate, 2, nil)
+	if err := gate.Rollback(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if first, second := <-statuses, <-statuses; first+second != http.StatusCreated+http.StatusBadRequest {
 		t.Errorf("answers = %d and %d, want one recorded and one refused", first, second)
