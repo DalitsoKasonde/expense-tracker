@@ -50,6 +50,8 @@ type ApiCallOptions = {
   method?: string;
   body?: JsonValue | Record<string, JsonValue | undefined>;
   headers?: Record<string, string>;
+  /** False for one-off reads, such as a search, that should leave no copy on the device. */
+  keepCopy?: boolean;
 };
 
 type PendingTransactionResult = PendingTransactionPayload & {
@@ -147,7 +149,7 @@ async function performApiCall<T>(
         if (text) {
           const json = JSON.parse(text);
           // Only once it is known whose response it is.
-          if (userId) void setCachedData(userId, path, json);
+          if (userId && options?.keepCopy !== false) void setCachedData(userId, path, json);
           noteLiveFigures(path);
           return json as T;
         }
