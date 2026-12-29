@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   reload: vi.fn(),
   assetClass: "stock",
+  loading: false,
   dividends: [] as Array<Record<string, unknown>>,
 }));
 
@@ -25,7 +26,7 @@ vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 vi.mock("@/lib/use-unified-dashboard", () => ({
   useUnifiedDashboard: () => ({
-    loading: false,
+    loading: mocks.loading,
     reload: mocks.reload,
     data: {
       currency: "ZMW",
@@ -49,6 +50,7 @@ describe("AssetDetailPage", () => {
     mocks.push.mockReset();
     mocks.refresh.mockReset();
     mocks.assetClass = "stock";
+    mocks.loading = false;
     mocks.dividends = [];
     mocks.apiCall.mockImplementation((path: string, options?: { method?: string }) => {
       if (path === "/v1/accounts") return Promise.resolve([]);
@@ -303,6 +305,37 @@ describe("AssetDetailPage", () => {
     await waitFor(() => expect(saved()).toHaveLength(2));
     expect(saved()[1]).toMatchObject({ currentValueMinor: 26_000, source: "manual" });
     expect(saved()[1].valuationDate > "2026-09-04").toBe(true);
+  });
+
+  it("dates the next value today after one was saved for another day", async () => {
+    mocks.apiCall.mockImplementation((path: string) => Promise.resolve(path === "/v1/assets/asset-1/holding"
+      ? { quantity: 10, totalCost: 10_000, avgCostBasis: 1_000, unrealizedPnl: 0, currentValueMinor: 11_000, lots: [] }
+      : path === "/v1/market-data/luse" ? { stocks: [], updatedAt: "", sourceName: "", sourceUrl: "" } : []));
+    render(<AssetDetailPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update current value" }));
+    fireEvent.change(screen.getByLabelText("Current value (ZMW)"), { target: { value: "150" } });
+    fireEvent.change(screen.getByLabelText("Value on"), { target: { value: "2026-03-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update value" }));
+    await screen.findByText("Valuation updated.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Update current value" }));
+    expect(screen.getByLabelText("Value on")).not.toHaveValue("2026-03-01");
+  });
+
+  it("keeps a half-filled form when entries sync in the background", async () => {
+    mocks.assetClass = "bond";
+    const { rerender } = render(<AssetDetailPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm principal received" }));
+    const received = () => within(screen.getByRole("dialog", { name: "Confirm principal received" })).getByLabelText("Date received");
+    fireEvent.change(received(), { target: { value: "2020-02-02" } });
+
+    mocks.loading = true;
+    rerender(<AssetDetailPage />);
+    mocks.loading = false;
+    rerender(<AssetDetailPage />);
+
+    expect(received()).toHaveValue("2020-02-02");
   });
 
   it("links from a stock to the add form with that stock preselected", async () => {

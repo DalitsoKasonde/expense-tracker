@@ -652,6 +652,8 @@ export default function AssetDetailPage() {
           source: usesMarketQuote ? "mansa_market" : "manual",
         },
       });
+      // The next value is for today again, not for the day this one was.
+      setValuationForm((current) => ({ ...current, valuationDate: today(), dateChosen: false }));
       await refreshHolding();
       setEquityDialog(null);
       setActionStatus("Valuation updated.");
@@ -662,7 +664,9 @@ export default function AssetDetailPage() {
     }
   }
 
-  if (loading) {
+  // Only while there is nothing to show: replacing the page on a later reload
+  // would throw away a form that is being filled in.
+  if (loading && !asset) {
     return <PageShell><LoadingSkeleton className="h-10" /><LoadingSkeleton className="h-64" /><LoadingSkeleton className="h-40" /></PageShell>;
   }
   if (!asset) {

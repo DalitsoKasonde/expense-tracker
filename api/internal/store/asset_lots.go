@@ -212,7 +212,10 @@ func (s *AssetLotStore) assetHolding(ctx context.Context, userID, assetID string
 	holding.CurrentValueMinor = histories[assetID].ValueOn("9999-12-31")
 
 	// A bond has no lots, so its cost comes from the same history as its value.
-	holding.UnrealizedPnL = holding.CurrentValueMinor - histories[assetID].CostOn("9999-12-31")
+	// Once repaid it has neither: the principal came back, it was not lost.
+	if histories[assetID].redeemedOn == "" {
+		holding.UnrealizedPnL = holding.CurrentValueMinor - histories[assetID].CostOn("9999-12-31")
+	}
 	lots, err := s.ListByAsset(ctx, userID, assetID)
 	if err != nil {
 		return holding, err

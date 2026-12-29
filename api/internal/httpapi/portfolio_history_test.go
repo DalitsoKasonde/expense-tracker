@@ -155,6 +155,9 @@ func TestReportsCountBondsFromTheDayTheyAreBoughtUntilRepaid(t *testing.T) {
 		t.Fatalf("redemption: %d %s", response.Code, response.Body)
 	}
 	check("repaid")
+	if _, holding := l.homeAndHolding(bond); holding.CurrentValueMinor != 0 || holding.UnrealizedPnL != 0 {
+		t.Errorf("once repaid its page shows %d with a gain of %d", holding.CurrentValueMinor, holding.UnrealizedPnL)
+	}
 }
 
 func (l *ledger) homeAndHolding(asset string) (store.UnifiedDashboard, store.AssetHolding) {
