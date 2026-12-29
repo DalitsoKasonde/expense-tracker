@@ -545,7 +545,6 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		TransactionFee       *int64   `json:"transactionFee"`
 		Note                 *string  `json:"note"`
 		Source               string   `json:"source"`
-		ImportID             *string  `json:"importId"`
 		ClientID             *string  `json:"clientId"` // For offline sync
 		OriginEventID        *string  `json:"originEventId"`
 		OriginEventType      *string  `json:"originEventType"`
@@ -723,7 +722,6 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		Fees:                 req.Fees,
 		Note:                 req.Note,
 		Source:               req.Source,
-		ImportID:             req.ImportID,
 		OriginEventID:        req.OriginEventID,
 		OriginEventType:      req.OriginEventType,
 	}
@@ -1402,7 +1400,7 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 
 	imp, err := s.imports.Confirm(r.Context(), chi.URLParam(r, "id"), claims.UserID, inferIncomeSourceType)
 	if err != nil {
-		writeImportError(w, err, "Nothing was imported because something went wrong. Try again.")
+		writeImportError(w, err, "We could not confirm the result of this import. Try again; it will not be recorded twice.")
 		return
 	}
 	writeJSON(w, http.StatusOK, imp)
@@ -1417,7 +1415,7 @@ func (s *Server) undoImport(w http.ResponseWriter, r *http.Request) {
 
 	imp, err := s.imports.Undo(r.Context(), chi.URLParam(r, "id"), claims.UserID)
 	if err != nil {
-		writeImportError(w, err, "The import was not undone because something went wrong. Try again.")
+		writeImportError(w, err, "We could not confirm that the import was undone. Try again.")
 		return
 	}
 	writeJSON(w, http.StatusOK, imp)

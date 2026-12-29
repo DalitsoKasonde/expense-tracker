@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@/lib/api-error";
+import { missingRows } from "@/lib/imports";
 import ImportDetailPage from "./[id]/page";
 import PreviewPage from "./[id]/preview/page";
 import ImportPage from "./page";
@@ -10,6 +11,8 @@ const push = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({ data: { accessToken: "t" } as { accessToken: string } | null, status: "authenticated" }));
 vi.mock("next-auth/react", () => ({ useSession: () => session }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => apiCall }));
+const reloadPage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/page-navigation", () => ({ reloadPage }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "imp-1" }), useRouter: () => ({ push }) }));
 
 const row = (id: number, entryKind: string, amount: number) => ({
@@ -22,6 +25,7 @@ const base = { id: "imp-1", fileName: "2024.xlsx", createdAt: "2026-12-01T10:00:
 beforeEach(() => {
   apiCall.mockReset();
   push.mockReset();
+  reloadPage.mockReset();
   Object.assign(session, { data: { accessToken: "t" }, status: "authenticated" });
 });
 
@@ -92,4 +96,45 @@ it("tells a missing import from one that could not be loaded", async () => {
   render(<ImportDetailPage />);
   expect(await screen.findByText("Import not found")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+});
+
+it("offers sign-in again when there is no usable sign-in", () => {
+  Object.assign(session, { data: null, status: "unauthenticated" });
+  render(<ImportPage />);
+  expect(screen.getByText(/sign-in could not be confirmed/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(reloadPage).toHaveBeenCalledOnce();
+});
+
+it("keeps a preview on screen when loading it again fails", async () => {
+  apiCall
+    .mockResolvedValueOnce({ ...base, status: "ready_to_confirm", rows: [row(1, "expense_living", 100)] })
+    .mockRejectedValueOnce(new Error("no connection"));
+  const { rerender } = render(<PreviewPage />);
+  await screen.findByText("Label 1");
+  session.data = { accessToken: "renewed" };
+  rerender(<PreviewPage />);
+  await waitFor(() => expect(apiCall).toHaveBeenCalledTimes(2));
+  await act(async () => {});
+  expect(screen.getByText("Label 1")).toBeInTheDocument();
+});
+
+it("does not offer to import a workbook that is already confirmed", async () => {
+  apiCall.mockResolvedValue({ ...base, status: "confirmed", rows: [row(1, "expense_living", 100)] });
+  render(<PreviewPage />);
+  await screen.findByText("Label 1");
+  expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+});
+
+it("counts missing rows only for a confirmed import that knows its counts", () => {
+  expect(missingRows({ ...base, status: "confirmed", rowCount: 5, recordedCount: 3 })).toBe(2);
+  expect(missingRows({ ...base, status: "undone", rowCount: 5, recordedCount: 3 })).toBe(0);
+  expect(missingRows({ ...base, status: "confirmed" })).toBe(0);
+});
+
+it("points to the workbook's rows, not to undoing, when some are missing", async () => {
+  apiCall.mockResolvedValue({ ...base, status: "confirmed", rowCount: 5, recordedCount: 3 });
+  render(<ImportDetailPage />);
+  expect(await screen.findByText(/2 of the 5 rows/)).toHaveTextContent("add what is missing yourself");
+  expect(screen.getByRole("link", { name: /workbook’s rows/ })).toHaveAttribute("href", "/import/imp-1/preview");
 });

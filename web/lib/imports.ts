@@ -4,6 +4,7 @@ import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isApiNotFound } from "./api-error";
 import { useApiCall } from "./client-api";
+import { reloadPage } from "./page-navigation";
 
 export type ImportRow = {
   id: string;
@@ -89,11 +90,14 @@ export function useImportData<T>(path: string) {
       },
       (reason: unknown) => {
         if (ignore) return;
-        setResult({
+        const failure = {
           path,
           error: reason instanceof Error ? reason.message : "Something went wrong.",
           notFound: isApiNotFound(reason),
-        });
+        };
+        // A new sign-in token loads it again. Rows already on screen are still
+        // right if that fails.
+        setResult((shown) => (shown?.path === path && shown.data !== undefined ? shown : failure));
       },
     );
     return () => {
@@ -101,18 +105,20 @@ export function useImportData<T>(path: string) {
     };
   }, [path, token, attempt]);
 
+  const signedOut = status !== "loading" && !token;
   const retry = useCallback(() => {
+    // Nothing can be asked without a token; loading the page leads to sign-in.
+    if (signedOut) return reloadPage();
     setResult(null);
     setAttempt((count) => count + 1);
-  }, []);
+  }, [signedOut]);
 
   const current = result?.path === path ? result : null;
-  const signedOut = status !== "loading" && !token;
   return {
     data: current?.data,
     loading: !current && !signedOut,
     notFound: current?.notFound ?? false,
-    error: current?.error ?? (!current && signedOut ? "Your sign-in could not be confirmed. Reload the page to sign in again." : null),
+    error: current?.error ?? (!current && signedOut ? "Your sign-in could not be confirmed. Check your connection and try again." : null),
     retry,
   };
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
@@ -137,6 +138,9 @@ func TestAnImportThatCannotBeRecordedInFullRecordsNothing(t *testing.T) {
 			entry.Currency = "USD"
 			return entry
 		}, "ZMW"},
+		"someone else's account": {func(_ context.Context, l *ledger, _ string) store.ImportEntry {
+			return importedExpense(newLedger(l.t).account("Theirs", "cash", 0), "Food", 100)
+		}, "account"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -226,5 +230,122 @@ func TestThePreviewShowsEveryRow(t *testing.T) {
 	}
 	if len(imp.Rows) != 14 {
 		t.Errorf("rows = %d, want 14", len(imp.Rows))
+	}
+}
+
+func TestUndoingNeverReopensAClosedAccount(t *testing.T) {
+	l := newLedger(t)
+	account := l.account("Old wallet", "cash", 1_000)
+	id := l.preparedImport(context.Background(), importedExpense(account, "Food", 1_000))
+	if response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil); response.Code != http.StatusOK {
+		t.Fatalf("confirm: %d %s", response.Code, response.Body)
+	}
+	if response := l.send("DELETE", "/v1/accounts/"+account, "", nil); response.Code >= 300 {
+		t.Fatalf("close: %d %s", response.Code, response.Body)
+	}
+	response := l.send("POST", "/v1/imports/"+id+"/undo", "", nil)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Old wallet") {
+		t.Errorf("status = %d: %s", response.Code, response.Body)
+	}
+	if imp := l.importState(id); imp.Status != "confirmed" || l.liveEntries() != 1 {
+		t.Errorf("status = %s with %d entries, want it untouched", imp.Status, l.liveEntries())
+	}
+}
+
+// An entry deleted on purpose was still recorded, so it is not a missing row.
+func TestADeletedEntryDoesNotCountAsMissing(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	id := l.preparedImport(ctx, importedExpense(account, "Food", 100), importedExpense(account, "Rent", 200))
+	l.send("POST", "/v1/imports/"+id+"/confirm", "", nil)
+	var entry string
+	if err := l.db.QueryRow(ctx, `select id from transactions where import_id = $1 limit 1`, id).Scan(&entry); err != nil {
+		t.Fatal(err)
+	}
+	if response := l.send("DELETE", "/v1/transactions/"+entry, "", nil); response.Code >= 300 {
+		t.Fatalf("delete: %d %s", response.Code, response.Body)
+	}
+	if got := l.importState(id).RecordedCount; got != 2 || l.liveEntries() != 1 {
+		t.Errorf("recorded = %d with %d live", got, l.liveEntries())
+	}
+}
+
+func TestImportsNamingTheSameCategoriesDoNotBlockEachOther(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	var forward, backward []store.ImportEntry
+	for index := range 30 {
+		entry := importedExpense(account, "Category "+string(rune('A'+index)), 100)
+		forward, backward = append(forward, entry), append([]store.ImportEntry{entry}, backward...)
+	}
+	ids := []string{l.preparedImport(ctx, forward...), l.preparedImport(ctx, backward...)}
+	var wait sync.WaitGroup
+	for _, id := range ids {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			if response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil); response.Code != http.StatusOK {
+				t.Errorf("status = %d: %s", response.Code, response.Body)
+			}
+		}()
+	}
+	wait.Wait()
+	l.wantBalance(account, -6_000)
+}
+
+// The change waits for what is being recorded, then has to see it.
+func TestAnAccountKeepsItsCurrencyWhileMoneyIsBeingRecorded(t *testing.T) {
+	l := newLedger(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	account := l.account("Airtel", "cash", 0)
+	entry, err := l.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entry.Rollback(context.Background())
+	if _, err := entry.Exec(ctx, `
+		insert into transactions (user_id, account_id, entry_kind, amount, currency, transaction_date) values ($1, $2, 'income_earned', 100, 'ZMW', '2024-01-15')
+	`, l.userID, account); err != nil {
+		t.Fatal(err)
+	}
+	status := make(chan int, 1)
+	go func() {
+		status <- l.send("PATCH", "/v1/accounts/"+account, "", map[string]any{"name": "Airtel", "accountType": "cash", "accountClass": "asset", "currency": "USD"}).Code
+	}()
+	l.waitForBlocked(ctx, entry, 1, nil)
+	if err := entry.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-status; got != http.StatusBadRequest {
+		t.Errorf("status = %d, want the change refused", got)
+	}
+}
+
+// The other order: an import looks again at an account being edited.
+func TestAnImportWaitsForAnAccountBeingChanged(t *testing.T) {
+	l := newLedger(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	account := l.account("Airtel", "cash", 0)
+	id := l.preparedImport(ctx, importedExpense(account, "Food", 100))
+	change, err := l.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer change.Rollback(context.Background())
+	if _, err := change.Exec(ctx, `update accounts set currency = 'USD' where id = $1`, account); err != nil {
+		t.Fatal(err)
+	}
+	status := make(chan int, 1)
+	go func() { status <- l.send("POST", "/v1/imports/"+id+"/confirm", "", nil).Code }()
+	l.waitForBlocked(ctx, change, 1, nil)
+	if err := change.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-status; got != http.StatusBadRequest {
+		t.Errorf("status = %d, want the import refused", got)
 	}
 }

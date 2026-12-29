@@ -214,6 +214,11 @@ func (s *ImportStore) Confirm(ctx context.Context, id, userID string, incomeSour
 	}
 	defer tx.Rollback(ctx)
 
+	// One import at a time for each person: two creating the same categories in
+	// different orders would otherwise wait on each other.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "import:"+userID); err != nil {
+		return Import{}, err
+	}
 	status, err := lockImport(ctx, tx, id, userID)
 	if err != nil {
 		return Import{}, err
@@ -296,6 +301,9 @@ func (s *ImportStore) Undo(ctx context.Context, id, userID string) (Import, erro
 	if status != "confirmed" {
 		return Import{}, invalid("Only a confirmed import can be undone.")
 	}
+	if err := lockOpenImportAccounts(ctx, tx, id, userID); err != nil {
+		return Import{}, err
+	}
 	if _, err := tx.Exec(ctx, `
 		update transactions
 		set deleted_at = now(), updated_at = now()
@@ -304,6 +312,39 @@ func (s *ImportStore) Undo(ctx context.Context, id, userID string) (Import, erro
 		return Import{}, err
 	}
 	return s.finish(ctx, tx, id, userID, "undone")
+}
+
+// lockOpenImportAccounts refuses to undo an import that reaches a closed account.
+// An account is closed at zero, and taking entries out from under it would give
+// it a balance again, on an account no screen shows. Locked in id order, as
+// deleting an entry does, so the two never wait on each other.
+func lockOpenImportAccounts(ctx context.Context, tx pgx.Tx, importID, userID string) error {
+	rows, err := tx.Query(ctx, `
+		select name, archived_at is not null
+		from accounts
+		where user_id = $1 and id in (
+			select unnest(array[account_id, destination_account_id])
+			from transactions
+			where user_id = $1 and import_id = $2 and deleted_at is null
+		)
+		order by id
+		for update
+	`, userID, importID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var closed bool
+		if err := rows.Scan(&name, &closed); err != nil {
+			return err
+		}
+		if closed {
+			return invalid("This import cannot be undone: some of its entries are in %s, which you have closed.", name)
+		}
+	}
+	return rows.Err()
 }
 
 func (s *ImportStore) finish(ctx context.Context, tx pgx.Tx, id, userID, status string) (Import, error) {

@@ -180,9 +180,18 @@ func (s *AccountStore) Update(ctx context.Context, id, userID, name, accountType
 	if currency == "" {
 		currency = "ZMW"
 	}
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return account, err
+	}
+	defer tx.Rollback(ctx)
+	if err := lockAccount(ctx, tx, id, userID); err != nil {
+		return account, err
+	}
+
 	if accountType != "savings" || accountClass != "asset" {
 		var isSavingsPocket bool
-		if err := s.db.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			select exists(
 				select 1 from savings_pockets
 				where account_id = $1 and user_id = $2
@@ -201,7 +210,7 @@ func (s *AccountStore) Update(ctx context.Context, id, userID, name, accountType
 		currentCurrency string
 		hasTransactions bool
 	)
-	if err := s.db.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		select a.currency, `+accountHasTransactionsSQL+`
 		from accounts a
 		where a.id = $1 and a.user_id = $2 and a.archived_at is null
@@ -220,7 +229,7 @@ func (s *AccountStore) Update(ctx context.Context, id, userID, name, accountType
 		return account, ErrAccountHasTransactions
 	}
 
-	err := s.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		update accounts a
 		set name = $1,
 			account_type = $2,
@@ -243,13 +252,36 @@ func (s *AccountStore) Update(ctx context.Context, id, userID, name, accountType
 		&account.ArchivedAt,
 		&account.CreatedAt,
 	)
-	return account, normalizeWriteError(err)
+	if err != nil {
+		return account, normalizeWriteError(err)
+	}
+	return account, tx.Commit(ctx)
+}
+
+// lockAccount waits for anything being recorded in the account to finish. It is
+// its own statement so the checks that follow see what was recorded: a query that
+// waits for a row still reads other tables as they were before the wait.
+func lockAccount(ctx context.Context, tx pgx.Tx, id, userID string) error {
+	var found bool
+	err := tx.QueryRow(ctx, `
+		select true from accounts where id = $1 and user_id = $2 and archived_at is null for update
+	`, id, userID).Scan(&found)
+	return normalizeWriteError(err)
 }
 
 func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := lockAccount(ctx, tx, id, userID); err != nil {
+		return err
+	}
+
 	var transactionCount int
 	var balanceMinor int64
-	if err := s.db.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		select
 			count(t.id)::int,
 			(
@@ -280,17 +312,23 @@ func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
 	}
 
 	if transactionCount > 0 {
-		tag, err := s.db.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			update accounts
 			set archived_at = now()
 			where id = $1 and user_id = $2 and archived_at is null
 		`, id, userID)
-		return normalizeExecResult(tag, err)
+		if err := normalizeExecResult(tag, err); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 
-	tag, err := s.db.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		delete from accounts
 		where id = $1 and user_id = $2
 	`, id, userID)
-	return normalizeExecResult(tag, err)
+	if err := normalizeExecResult(tag, err); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

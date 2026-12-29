@@ -65,8 +65,8 @@ export default function ImportDetailPage() {
               {imp.error ? <p className="mt-2 text-negative">{imp.error}</p> : null}
               {missing > 0 ? (
                 <p className="mt-2 text-negative">
-                  {missing} of the {imp.rowCount} rows in this workbook were not recorded. To bring in all of them, undo
-                  this import and upload the workbook again.
+                  {missing} of the {imp.rowCount} rows in this workbook were not recorded. Compare its rows with your
+                  entries, then add what is missing yourself.
                 </p>
               ) : null}
             </div>
@@ -75,6 +75,11 @@ export default function ImportDetailPage() {
               {imp.status === "ready_to_confirm" ? (
                 <Link href={`/import/${importId}/preview`} className={buttonClass()}>
                   Preview and confirm
+                </Link>
+              ) : null}
+              {missing > 0 ? (
+                <Link href={`/import/${importId}/preview`} className={buttonClass()}>
+                  See the workbook’s rows
                 </Link>
               ) : null}
               {imp.status === "confirmed" ? (
@@ -91,7 +96,7 @@ export default function ImportDetailPage() {
       <ConfirmationDialog
         open={asking}
         title="Undo this import?"
-        description="Every entry it added is removed, including any you have changed since."
+        description="Every entry it added is removed, including any you have changed since. Uploading the workbook again would also bring back entries you deleted."
         confirmLabel={undoing ? "Undoing..." : "Undo import"}
         destructive
         pending={undoing}

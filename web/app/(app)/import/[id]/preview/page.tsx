@@ -45,7 +45,7 @@ export default function PreviewPage() {
       <section className="workspaceStack">
         <PageHeader
           eyebrow="Imports"
-          title="Preview import"
+          title={imp && imp.status !== "ready_to_confirm" ? "Workbook rows" : "Preview import"}
           subtitle="Check the totals against your workbook. It stores only monthly totals, so each entry is dated mid-month."
         />
 
