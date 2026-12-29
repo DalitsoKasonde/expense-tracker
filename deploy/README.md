@@ -119,37 +119,68 @@ instance.
 
 ## Restoring a backup
 
-Backups made from the admin console are encrypted files in the
-`expenses_backups` volume (`/var/lib/expenses/backups` in the API container).
-Opening one takes the `BACKUP_ENCRYPTION_KEY` it was made with. CI makes a
-backup with the shipped image, follows these steps and compares every table.
+Backups made from the admin console are encrypted files in the API's
+`expenses_backups` volume. Opening one takes the `BACKUP_ENCRYPTION_KEY` it was
+made with. CI makes a backup with the PostgreSQL tools from this image, restores
+it and compares every table, index and constraint. The server commands below are
+not run by CI, so rehearse them once before you need them.
 
-Always restore into a **new, empty** database and check it before pointing the
-app at it. Never restore over the live one.
+Always restore into a **new, empty** database and check it before switching to
+it. Never restore over the live one. Run everything on the VM in
+`/opt/apps/expense-tracker`; none of it needs the app to be running.
 
-1. Decrypt it. The whole file is checked first, so a damaged backup or the
-   wrong key stops here. The result is readable by anyone who gets hold of it.
+1. Create the empty database, owned by the app's user:
 
    ```bash
-   docker exec chuma-api ./adminctl decrypt-backup \
-     /var/lib/expenses/backups/<file>.dump.enc /tmp/restore.dump
+   docker exec postgres createdb -U postgres -O expenses_user expense_tracker_restored
    ```
 
-   Without the server, `go run ./cmd/adminctl decrypt-backup <file> <new file>`
-   in `api/` does the same, with the key in the environment.
-
-2. Create an empty database owned by the app's user, on PostgreSQL 17 or newer,
-   and restore into it. It is all or nothing: an error leaves it empty.
+2. Open a shell with the tools, the key and the backups. Use an API image from
+   this version or later; `docker images` lists the ones on the server, and
+   `docker volume ls` the exact volume name.
 
    ```bash
+   docker run --rm -it --network chuma-database --env-file .env.prod \
+     --volume expense-tracker_expenses_backups:/backups:ro --entrypoint sh \
+     ghcr.io/dalitsokasonde/expense-tracker-api:<commit-sha>
+   ```
+
+3. In that shell, decrypt and restore. The whole file is checked before anything
+   is written, so a damaged backup or the wrong key stops here. The restore is all
+   or nothing. It asks for the password in `DATABASE_URL`.
+
+   ```bash
+   ls -l /backups
+   ./adminctl decrypt-backup /backups/<file>.dump.enc /tmp/restore.dump
    pg_restore --no-owner --no-acl --exit-on-error --single-transaction \
-     --dbname "postgres://<user>@<host>/<new database>" /tmp/restore.dump
+     --host postgres --username expenses_user --dbname expense_tracker_restored \
+     /tmp/restore.dump
    ```
 
-3. Start the app against it. On startup it applies any migrations newer than the
-   backup. Check the accounts, net worth and latest entries.
+4. Still there, check that it holds what you expect, then `exit`. That also
+   deletes the decrypted copy.
 
-4. Delete the decrypted file.
+   ```bash
+   psql --host postgres --username expenses_user --dbname expense_tracker_restored \
+     --command "select count(*), max(transaction_date), max(created_at) from transactions"
+   ```
+
+5. Switch to it. Anything entered after the backup stays only in the old database,
+   so stop the API first and keep the old database until you are sure.
+
+   ```bash
+   docker stop chuma-api
+   # In .env.prod, change the database name in DATABASE_URL to expense_tracker_restored
+   docker compose -f docker-compose.prod.yml -f docker-compose.deploy.yml up -d api
+   ```
+
+   On startup it applies any migrations newer than the backup. After a migration
+   that went wrong, set `IMAGE_TAG` in `.env` to the version before it first.
+   To go back, put the old name in `DATABASE_URL` and run the last command again.
+
+Without the server, `go run ./cmd/adminctl decrypt-backup <file> <new file>` in
+`api/` opens a backup with only the key in the environment. The result is not
+protected, so delete it afterwards.
 
 Rolling the app back to an older image does not undo database migrations, so a
 backup is the only way back from a bad one. The backup lists itself as still

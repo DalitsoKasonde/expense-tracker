@@ -105,10 +105,34 @@ func TestEncryptRejectsInvalidKey(t *testing.T) {
 	}
 }
 
-func TestADumpSaysWhichServerItMeans(t *testing.T) {
-	for _, url := range []string{"postgres:///expenses", "postgres://localhost/"} {
-		if err := Dump(t.Context(), url, filepath.Join(t.TempDir(), "x.dump")); err == nil || strings.Contains(err.Error(), "pg_dump") {
-			t.Errorf("%s: %v, want it refused before running anything", url, err)
+func TestADumpUsesTheServerTheAppUses(t *testing.T) {
+	directory := t.TempDir()
+	script := "#!/bin/sh\necho \"$@\" > " + directory + "/args\necho \"$PGPASSWORD $PGSSLMODE\" > " + directory + "/env\n"
+	if err := os.WriteFile(filepath.Join(directory, "pg_dump"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory+":"+os.Getenv("PATH"))
+	for url, want := range map[string]string{
+		"postgres://me:p%40ss@db:6000/expenses?sslmode=disable":                          "--dbname expenses --host db --port 6000 --username me",
+		"postgres://me@/expenses?host=/run/db&port=6001&password=p%40ss&sslmode=disable": "--dbname expenses --host /run/db --port 6001 --username me",
+	} {
+		if err := Dump(t.Context(), url, "out.dump"); err != nil {
+			t.Fatal(err)
+		}
+		args, _ := os.ReadFile(filepath.Join(directory, "args"))
+		env, _ := os.ReadFile(filepath.Join(directory, "env"))
+		if !strings.HasSuffix(strings.TrimSpace(string(args)), want) || strings.Contains(string(args), "ss") || string(env) != "p@ss disable\n" {
+			t.Errorf("%s: ran with %s and %s", url, args, env)
+		}
+	}
+}
+
+func TestADumpNeverRepeatsThePassword(t *testing.T) {
+	for _, address := range []string{
+		"host=db user=me password=SEC:RET dbname=expenses", "postgres://me:SEC RET@db:port/expenses", "postgres://me:SECRET@db/expenses?sslmode=nonsense",
+	} {
+		if err := Dump(t.Context(), address, filepath.Join(t.TempDir(), "x.dump")); err == nil || strings.Contains(err.Error(), "SEC") {
+			t.Errorf("%v", err)
 		}
 	}
 }

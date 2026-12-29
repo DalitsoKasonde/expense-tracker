@@ -23,8 +23,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// contents fingerprints every table, so a restored database can be compared with
-// the one it came from down to the last value.
+// contents describes a whole database: a fingerprint of every table, and the
+// definition of everything that guards them. A restore that lost its indexes or
+// foreign keys would hold the right rows today and accept wrong ones tomorrow.
 func contents(t *testing.T, db *pgxpool.Pool) map[string]string {
 	t.Helper()
 	ctx := context.Background()
@@ -47,6 +48,30 @@ func contents(t *testing.T, db *pgxpool.Pool) map[string]string {
 			t.Fatal(err)
 		}
 		found[table] = fmt.Sprintf("%d rows %s", count, fingerprint)
+	}
+	for kind, query := range map[string]string{
+		"column": `select table_name || '.' || column_name, concat_ws(' ', udt_name, character_maximum_length, numeric_precision, numeric_scale, is_nullable, column_default, generation_expression)
+			from information_schema.columns where table_schema = 'public'`,
+		"index": `select indexname, indexdef from pg_indexes where schemaname = 'public'`,
+		"constraint": `select conrelid::regclass || '.' || conname, pg_get_constraintdef(oid) || ' valid ' || convalidated::text
+			from pg_constraint where connamespace = 'public'::regnamespace`,
+		"trigger":   `select tgrelid::regclass || '.' || tgname, pg_get_triggerdef(oid) || ' ' || tgenabled::text from pg_trigger where not tgisinternal`,
+		"extension": `select extname, extname from pg_extension`,
+		"function": `select p.oid::regprocedure::text, pg_get_functiondef(p.oid) from pg_proc p
+			where pronamespace = 'public'::regnamespace and prokind <> 'a'
+			  and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')`,
+	} {
+		rows, err := db.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var name, definition string
+		if _, err := pgx.ForEachRow(rows, []any{&name, &definition}, func() error {
+			found[kind+" "+name] = definition
+			return nil
+		}); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
 	}
 	return found
 }
@@ -118,8 +143,8 @@ func TestABackupRestoresToTheSameDatabase(t *testing.T) {
 	}
 	defer restored.Close()
 	after := contents(t, restored)
-	if len(before) < 20 || len(after) != len(before) {
-		t.Errorf("%d tables came back out of %d", len(after), len(before))
+	if len(before) < 300 || len(after) != len(before) {
+		t.Errorf("%d tables and definitions came back out of %d", len(after), len(before))
 	}
 	for table, want := range before {
 		// Its own row went from waiting to running before it was copied.

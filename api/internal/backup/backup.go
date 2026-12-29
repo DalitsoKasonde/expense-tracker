@@ -17,7 +17,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const magic = "EXPBACKUP1"
@@ -25,37 +28,28 @@ const magic = "EXPBACKUP1"
 // Dump exports a database with pg_dump, which has to be at least as new as the
 // server: an older one refuses to run.
 func Dump(ctx context.Context, databaseURL, destination string) error {
+	// Neither parser's own error is passed on: this one is logged, and theirs can
+	// repeat the address with its password.
 	parsed, err := url.Parse(databaseURL)
-	if err != nil {
-		return err
+	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
+		return errors.New("DATABASE_URL is not a valid postgres:// address")
 	}
-	database := strings.TrimPrefix(parsed.Path, "/")
-	if database == "" {
+	// Read as the app reads it, so both always mean the same server.
+	target, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		return errors.New("DATABASE_URL is not a valid postgres:// address")
+	}
+	if target.Database == "" {
 		return errors.New("database name is missing")
 	}
-	args := []string{"--format=custom", "--no-owner", "--no-acl", "--file", destination, "--dbname", database}
-	// Always said outright: left out, pg_dump would quietly use whichever server
-	// this machine has by default.
-	host := parsed.Hostname()
-	if host == "" {
-		host = parsed.Query().Get("host")
-	}
-	if host == "" {
-		return errors.New("database host is missing")
-	}
-	args = append(args, "--host", host)
-	if parsed.Port() != "" {
-		args = append(args, "--port", parsed.Port())
-	}
-	if parsed.User != nil && parsed.User.Username() != "" {
-		args = append(args, "--username", parsed.User.Username())
+	args := []string{
+		"--format=custom", "--no-owner", "--no-acl", "--file", destination, "--dbname", target.Database,
+		"--host", target.Host, "--port", strconv.Itoa(int(target.Port)), "--username", target.User,
 	}
 	command := exec.CommandContext(ctx, "pg_dump", args...)
 	command.Env = append(os.Environ(), "PGCONNECT_TIMEOUT=10")
-	if parsed.User != nil {
-		if password, ok := parsed.User.Password(); ok {
-			command.Env = append(command.Env, "PGPASSWORD="+password)
-		}
+	if target.Password != "" {
+		command.Env = append(command.Env, "PGPASSWORD="+target.Password)
 	}
 	if sslMode := parsed.Query().Get("sslmode"); sslMode != "" {
 		command.Env = append(command.Env, "PGSSLMODE="+sslMode)
