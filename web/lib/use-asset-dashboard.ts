@@ -54,5 +54,8 @@ export function useAssetDashboard(assetId: string) {
     if (lookupFailure) setLookup(null);
     else reload();
   };
-  return { data, asset, loading: loading || needsLookup || switching, error: loadError, reload, retry };
+  // The dashboard is not "loading" until the session and preferred currency are
+  // known. Nothing has been looked for yet, so nothing can be called missing.
+  const notStarted = !data && !error;
+  return { data, asset, loading: loading || notStarted || needsLookup || switching, error: loadError, reload, retry };
 }

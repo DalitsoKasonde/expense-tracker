@@ -3,6 +3,7 @@
 ## Unreleased
 - If an investment cannot be loaded, its page says so and lets you try again, instead of "Asset not found"
 - An investment that already has purchases, a payment schedule or valuations cannot be switched to another currency or type; its name and ticker can still be edited
+- Sales, dividends and valuations have to be in the investment's own currency and paid into an account in that currency; anything else was saved but counted towards no balance
 - When a bond matures, its principal is no longer added to your account by itself. Home reminds you, and you confirm it from the bond with the date it arrived and the account it went into, the same way you confirm coupons. It used to be credited on the maturity date whether or not the bank had paid, and could be credited twice
 - An entry made offline that the server will not accept is no longer thrown away in silence: it stays on your device with the reason, and you can correct it, try again or discard it
 - Entries made offline cannot be recorded twice when the connection drops part-way through saving, or when the app is open in two tabs, and your balances and lists refresh once they have been uploaded

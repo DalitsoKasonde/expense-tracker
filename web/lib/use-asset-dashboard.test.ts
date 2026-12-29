@@ -3,10 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useAssetDashboard } from "./use-asset-dashboard";
 
 const apiCall = vi.hoisted(() => vi.fn());
+const preference = vi.hoisted(() => ({ currency: "ZMW", loading: false }));
 const session = { data: { accessToken: "t" } };
 vi.mock("next-auth/react", () => ({ useSession: () => session }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => apiCall }));
-vi.mock("./use-user-currency", () => ({ useUserCurrency: () => ({ currency: "ZMW", loading: false }) }));
+vi.mock("./use-user-currency", () => ({ useUserCurrency: () => preference }));
 
 beforeEach(() => {
   apiCall.mockReset().mockImplementation((path: string) => {
@@ -58,4 +59,13 @@ it("reports a dashboard that never loaded as a failure, not a missing investment
   apiCall.mockRejectedValue(new Error("server unavailable"));
   const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
   await waitFor(() => expect(result.current.error).toBe("server unavailable"));
+});
+
+it("keeps loading while the preferred currency is still on its way", async () => {
+  preference.loading = true;
+  const { result, rerender } = renderHook(() => useAssetDashboard("zmw-bond"));
+  expect(result.current).toMatchObject({ loading: true, asset: null });
+  preference.loading = false;
+  rerender();
+  await waitFor(() => expect(result.current.asset).toBeTruthy());
 });

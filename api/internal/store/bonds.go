@@ -753,6 +753,7 @@ func (s *BondStore) ConfirmCoupon(ctx context.Context, userID, assetID string, i
 			select name, asset_class, currency
 			from assets
 			where id = $1 and user_id = $2
+			for share
 		`, input.DestinationAssetID, userID).Scan(&targetName, &targetClass, &targetCurrency)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return BondCashflow{}, ErrNotFound

@@ -80,37 +80,119 @@ func TestSomeoneElsesInvestmentIsNotFound(t *testing.T) {
 	}
 }
 
-// A purchase that has the row first must be seen by the edit that waited for it.
-func TestACurrencyChangeWaitsForAPurchaseInProgress(t *testing.T) {
+// Either side can get there first. What must never result is an investment in one
+// currency with history in another.
+func TestACurrencyChangeCannotPassAnEntryInProgress(t *testing.T) {
+	entries := map[string]func(l *ledger, asset, account string) (string, map[string]any){
+		"valuation": func(_ *ledger, asset, _ string) (string, map[string]any) {
+			return "/v1/assets/" + asset + "/valuations", map[string]any{"valuationDate": "2026-12-01", "currentValueMinor": 100, "currency": "ZMW", "source": "manual"}
+		},
+		"purchase": func(_ *ledger, asset, account string) (string, map[string]any) {
+			return "/v1/transactions", map[string]any{
+				"transactionDate": "2026-12-01", "entryKind": "investment_buy", "amount": 100, "currency": "ZMW",
+				"accountId": account, "assetId": asset, "quantity": 1, "unitPrice": 100,
+			}
+		},
+		"dividend": func(_ *ledger, asset, account string) (string, map[string]any) {
+			return "/v1/assets/" + asset + "/dividends", map[string]any{"cashAccountId": account, "amountMinor": 100, "currency": "ZMW", "executionDate": "2026-12-01"}
+		},
+	}
+	for name, entry := range entries {
+		t.Run(name, func(t *testing.T) {
+			l := newLedger(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			account := l.account("Airtel", "cash", 1_000)
+			asset := l.emptyAsset(ctx, "Contested", "ZMW")
+
+			change, err := l.db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer change.Rollback(context.Background())
+			if _, err := change.Exec(ctx, `update assets set currency = 'USD' where id = $1`, asset); err != nil {
+				t.Fatal(err)
+			}
+			path, body := entry(l, asset, account)
+			status := make(chan int, 1)
+			go func() { status <- l.send("POST", path, "", body).Code }()
+			l.waitForBlocked(ctx, change, 1, nil)
+			if err := change.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-status; got != http.StatusBadRequest {
+				t.Errorf("status = %d, want the entry refused", got)
+			}
+		})
+	}
+}
+
+// The other order: the edit waits, then sees what was recorded.
+func TestACurrencyChangeWaitsForAnEntryInProgress(t *testing.T) {
 	l := newLedger(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	asset := l.emptyAsset(ctx, "Contested", "ZMW")
-
-	purchase, err := l.db.Begin(ctx)
+	entry, err := l.db.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer purchase.Rollback(context.Background())
-	if _, err := purchase.Exec(ctx, `select 1 from assets where id = $1 for share`, asset); err != nil {
+	defer entry.Rollback(context.Background())
+	if _, err := entry.Exec(ctx, `select 1 from assets where id = $1 for share`, asset); err != nil {
 		t.Fatal(err)
 	}
 	status := make(chan int, 1)
 	go func() {
 		status <- l.send("PATCH", "/v1/assets/"+asset, "", map[string]any{"name": "Contested", "currency": "USD"}).Code
 	}()
-	l.waitForBlocked(ctx, purchase, 1, nil)
-	if _, err := purchase.Exec(ctx, `
+	l.waitForBlocked(ctx, entry, 1, nil)
+	if _, err := entry.Exec(ctx, `
 		insert into asset_valuations (asset_id, valuation_date, current_value_minor, currency, source) values ($1, current_date, 100, 'ZMW', 'manual')
 	`, asset); err != nil {
 		t.Fatal(err)
 	}
-	if err := purchase.Commit(ctx); err != nil {
+	if err := entry.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-status; got != http.StatusConflict {
 		t.Errorf("status = %d, want the change refused", got)
 	}
+}
+
+func TestSalesAndDividendsStayWithTheInvestment(t *testing.T) {
+	l, stranger := newLedger(t), newLedger(t)
+	ctx := context.Background()
+	kwacha := l.account("Airtel", "cash", 10_000)
+	dollars := l.id(l.send("POST", "/v1/accounts", "", map[string]any{
+		"name": "Dollars", "accountType": "cash", "accountClass": "asset", "currency": "USD", "openingBalanceMinor": 0,
+	}), http.StatusCreated)
+	asset := l.emptyAsset(ctx, "Zanaco", "ZMW")
+	theirs := stranger.emptyAsset(ctx, "Private", "ZMW")
+	l.id(l.send("POST", "/v1/transactions", "", map[string]any{
+		"transactionDate": "2026-12-01", "entryKind": "investment_buy", "amount": 1_000, "currency": "ZMW",
+		"accountId": kwacha, "assetId": asset, "quantity": 10, "unitPrice": 100,
+	}), http.StatusCreated)
+
+	for name, test := range map[string]struct {
+		asset, account, currency string
+		want                     int
+	}{
+		"in its own currency":        {asset, kwacha, "ZMW", http.StatusCreated},
+		"in another currency":        {asset, dollars, "USD", http.StatusBadRequest},
+		"into another currency":      {asset, dollars, "ZMW", http.StatusBadRequest},
+		"on someone else's property": {theirs, kwacha, "ZMW", http.StatusBadRequest},
+	} {
+		dividend := map[string]any{"cashAccountId": test.account, "amountMinor": 50, "currency": test.currency, "executionDate": "2026-12-02"}
+		if response := l.send("POST", "/v1/assets/"+test.asset+"/dividends", "", dividend); response.Code != test.want {
+			t.Errorf("dividend %s: %d %s", name, response.Code, response.Body)
+		}
+		sale := map[string]any{"cashAccountId": test.account, "quantity": 1, "unitPriceMinor": 120, "currency": test.currency, "executionDate": "2026-12-02"}
+		if response := l.send("POST", "/v1/assets/"+test.asset+"/sell", "", sale); response.Code != test.want {
+			t.Errorf("sale %s: %d %s", name, response.Code, response.Body)
+		}
+	}
+	// 10,000 less the 1,000 purchase, plus one 50 dividend and one 120 sale.
+	l.wantBalance(kwacha, 9_170)
 }
 
 func TestAValuationMustBeInTheInvestmentsCurrency(t *testing.T) {

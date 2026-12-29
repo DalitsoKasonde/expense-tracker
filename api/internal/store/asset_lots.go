@@ -257,6 +257,14 @@ func (s *AssetLotStore) SellFIFO(ctx context.Context, userID string, input Equit
 		return EquityActionResult{}, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockAssetForEntry(ctx, tx, userID, input.AssetID, input.Currency); err != nil {
+		return EquityActionResult{}, err
+	}
+	if input.CashAccountID != "" {
+		if err := checkReceivingAccount(ctx, tx, userID, input.CashAccountID, input.Currency); err != nil {
+			return EquityActionResult{}, err
+		}
+	}
 
 	rows, err := tx.Query(ctx, `
 		select id, quantity::float8, remaining_quantity::float8, total_cost::bigint
@@ -403,6 +411,14 @@ func (s *AssetLotStore) RecordDividend(ctx context.Context, userID string, input
 		return EquityActionResult{}, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockAssetForEntry(ctx, tx, userID, input.AssetID, input.Currency); err != nil {
+		return EquityActionResult{}, err
+	}
+	if input.CashAccountID != "" && input.DividendDisposition != "drip" {
+		if err := checkReceivingAccount(ctx, tx, userID, input.CashAccountID, input.Currency); err != nil {
+			return EquityActionResult{}, err
+		}
+	}
 
 	var originEventID string
 	if err := tx.QueryRow(ctx, `select gen_random_uuid()::text`).Scan(&originEventID); err != nil {
