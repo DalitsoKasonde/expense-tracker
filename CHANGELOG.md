@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Importing a workbook now records every row or none. A row that could not be saved used to be skipped while the import still said it was confirmed. If something is in the way, you are told what, and can fix it and confirm again
+- The import preview shows every row, with totals to check against your workbook, and savings are no longer labelled as expenses
+- Import history points out an older import that left rows behind, and says when it could not be loaded instead of looking empty
 - If an investment cannot be loaded, its page says so and lets you try again, instead of "Asset not found"
 - Recording a past dividend that was reinvested in more shares works again; it was always refused
 - An investment that already has purchases, a payment schedule or valuations cannot be switched to another currency or type; its name and ticker can still be edited

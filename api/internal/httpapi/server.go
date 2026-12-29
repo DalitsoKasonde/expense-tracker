@@ -248,7 +248,6 @@ func (s *Server) registerRoutes(router chi.Router) {
 		protected.Get("/v1/imports", s.listImports)
 		protected.Get("/v1/imports/{id}", s.getImport)
 		protected.Get("/v1/imports/{id}/preview", s.previewImport)
-		protected.Post("/v1/imports/{id}/mappings", s.updateMappings)
 		protected.Post("/v1/imports/{id}/confirm", s.confirmImport)
 		protected.Post("/v1/imports/{id}/undo", s.undoImport)
 

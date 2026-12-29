@@ -1,0 +1,230 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
+)
+
+// preparedImport stores an uploaded workbook's rows as the upload does.
+func (l *ledger) preparedImport(ctx context.Context, entries ...store.ImportEntry) string {
+	l.t.Helper()
+	imports := store.NewImportStore(l.db)
+	imp, err := imports.Create(ctx, l.userID, "2024.xlsx")
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	for index, entry := range entries {
+		row, err := imports.CreateRow(ctx, imp.ID, "Overall", index+1, marshalLegacyJSON(map[string]string{"label": "Row"}))
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		if err := imports.UpdateRowMapped(ctx, row.ID, marshalLegacyJSON(entry), nil); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	if err := imports.UpdateStatus(ctx, imp.ID, l.userID, "ready_to_confirm", nil); err != nil {
+		l.t.Fatal(err)
+	}
+	return imp.ID
+}
+
+func importedExpense(account, category string, amount int64) store.ImportEntry {
+	return store.ImportEntry{TransactionDate: "2024-01-15", EntryKind: "expense_living", Amount: amount, Currency: "ZMW", AccountID: account, CategoryName: &category}
+}
+
+func importedIncome(account, source string, amount int64) store.ImportEntry {
+	return store.ImportEntry{TransactionDate: "2024-01-15", EntryKind: "income_earned", Amount: amount, Currency: "ZMW", AccountID: account, IncomeSourceName: &source}
+}
+
+func (l *ledger) importState(id string) store.Import {
+	l.t.Helper()
+	response := l.send("GET", "/v1/imports/"+id, "", nil)
+	var imp store.Import
+	if err := json.Unmarshal(response.Body.Bytes(), &imp); err != nil {
+		l.t.Fatalf("%d %s: %v", response.Code, response.Body, err)
+	}
+	return imp
+}
+
+func (l *ledger) named(ctx context.Context, table string) int {
+	l.t.Helper()
+	var count int
+	if err := l.db.QueryRow(ctx, `select count(*) from `+table+` where user_id = $1`, l.userID).Scan(&count); err != nil {
+		l.t.Fatal(err)
+	}
+	return count
+}
+
+func TestAConfirmedImportRecordsEveryRowOnce(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	id := l.preparedImport(ctx,
+		importedIncome(account, "Salary", 10_000),
+		importedExpense(account, "Food", 1_000),
+		importedExpense(account, "food", 500),
+		store.ImportEntry{TransactionDate: "2024-01-15", EntryKind: "saving_transfer", Amount: 2_000, Currency: "ZMW", AccountID: account},
+	)
+
+	// The second is what a retry sends when the first answer never arrived.
+	for range 2 {
+		if response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil); response.Code != http.StatusOK {
+			t.Fatalf("status = %d: %s", response.Code, response.Body)
+		}
+	}
+	l.wantBalance(account, 6_500)
+	if imp := l.importState(id); imp.Status != "confirmed" || imp.RowCount != 4 || imp.RecordedCount != 4 {
+		t.Errorf("import = %+v", imp)
+	}
+	if got := l.named(ctx, "categories"); got != 1 {
+		t.Errorf("categories = %d, want food and Food to share one", got)
+	}
+}
+
+func TestSimultaneousConfirmationsRecordAnImportOnce(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	id := l.preparedImport(ctx, importedIncome(account, "Salary", 10_000), importedExpense(account, "Food", 1_000))
+
+	var wait sync.WaitGroup
+	codes := make([]int, 6)
+	for index := range codes {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			codes[index] = l.send("POST", "/v1/imports/"+id+"/confirm", "", nil).Code
+		}()
+	}
+	wait.Wait()
+	for _, code := range codes {
+		if code != http.StatusOK {
+			t.Errorf("codes = %v", codes)
+			break
+		}
+	}
+	l.wantBalance(account, 9_000)
+}
+
+// Each of these used to lose rows and still say the import was confirmed.
+func TestAnImportThatCannotBeRecordedInFullRecordsNothing(t *testing.T) {
+	tests := map[string]struct {
+		prepare func(ctx context.Context, l *ledger, account string) store.ImportEntry
+		says    string
+	}{
+		"a category name already used for income": {func(ctx context.Context, l *ledger, account string) store.ImportEntry {
+			if _, err := l.db.Exec(ctx, `insert into categories (user_id, name, category_group) values ($1, 'Church', 'income')`, l.userID); err != nil {
+				l.t.Fatal(err)
+			}
+			return importedExpense(account, "Church", 100)
+		}, "Church"},
+		"a row that could not be read": {func(context.Context, *ledger, string) store.ImportEntry {
+			return store.ImportEntry{}
+		}, "row 2"},
+		"a date that does not exist": {func(_ context.Context, _ *ledger, account string) store.ImportEntry {
+			entry := importedExpense(account, "Food", 100)
+			entry.TransactionDate = "2024-02-31"
+			return entry
+		}, "row 2"},
+		"an account in another currency": {func(_ context.Context, _ *ledger, account string) store.ImportEntry {
+			entry := importedExpense(account, "Food", 100)
+			entry.Currency = "USD"
+			return entry
+		}, "ZMW"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			l := newLedger(t)
+			ctx := context.Background()
+			account := l.account("Airtel", "cash", 5_000)
+			bad := test.prepare(ctx, l, account)
+			categories := l.named(ctx, "categories")
+			id := l.preparedImport(ctx, importedIncome(account, "Salary", 10_000), bad, importedExpense(account, "Rent", 1_000))
+
+			response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil)
+			if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), test.says) {
+				t.Errorf("status = %d: %s", response.Code, response.Body)
+			}
+			l.wantBalance(account, 5_000)
+			if imp := l.importState(id); imp.Status != "ready_to_confirm" || imp.RecordedCount != 0 {
+				t.Errorf("import = %+v, want it still waiting", imp)
+			}
+			if l.named(ctx, "categories") != categories || l.named(ctx, "income_sources") != 0 {
+				t.Error("a failed import left categories or income sources behind")
+			}
+		})
+	}
+}
+
+func TestAnImportIntoAClosedAccountIsRefused(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	id := l.preparedImport(ctx, importedExpense(account, "Food", 100))
+	if _, err := l.db.Exec(ctx, `update accounts set archived_at = now() where id = $1`, account); err != nil {
+		t.Fatal(err)
+	}
+	if response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil); response.Code != http.StatusBadRequest {
+		t.Errorf("status = %d: %s", response.Code, response.Body)
+	}
+	if got := l.importState(id).RecordedCount; got != 0 {
+		t.Errorf("recorded = %d", got)
+	}
+}
+
+func TestAnUndoneImportStaysUndone(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 5_000)
+	id := l.preparedImport(ctx, importedExpense(account, "Food", 1_000))
+
+	if response := l.send("POST", "/v1/imports/"+id+"/undo", "", nil); response.Code != http.StatusBadRequest {
+		t.Errorf("undo before confirming: %d", response.Code)
+	}
+	for _, step := range []struct {
+		path string
+		want int
+	}{{"confirm", http.StatusOK}, {"undo", http.StatusOK}, {"undo", http.StatusOK}, {"confirm", http.StatusBadRequest}} {
+		if response := l.send("POST", "/v1/imports/"+id+"/"+step.path, "", nil); response.Code != step.want {
+			t.Errorf("%s: status = %d: %s", step.path, response.Code, response.Body)
+		}
+	}
+	l.wantBalance(account, 5_000)
+}
+
+func TestSomeoneElsesImportIsNotFound(t *testing.T) {
+	owner, other := newLedger(t), newLedger(t)
+	account := owner.account("Airtel", "cash", 0)
+	id := owner.preparedImport(context.Background(), importedExpense(account, "Food", 100))
+	for _, path := range []string{"confirm", "undo"} {
+		if response := other.send("POST", "/v1/imports/"+id+"/"+path, "", nil); response.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d", path, response.Code)
+		}
+	}
+	if got := owner.importState(id); got.Status != "ready_to_confirm" {
+		t.Errorf("status = %s", got.Status)
+	}
+}
+
+func TestThePreviewShowsEveryRow(t *testing.T) {
+	l := newLedger(t)
+	account := l.account("Airtel", "cash", 0)
+	entries := make([]store.ImportEntry, 14)
+	for index := range entries {
+		entries[index] = importedExpense(account, "Food", int64(index+1))
+	}
+	id := l.preparedImport(context.Background(), entries...)
+	var imp store.Import
+	if err := json.Unmarshal(l.send("GET", "/v1/imports/"+id+"/preview", "", nil).Body.Bytes(), &imp); err != nil {
+		t.Fatal(err)
+	}
+	if len(imp.Rows) != 14 {
+		t.Errorf("rows = %d, want 14", len(imp.Rows))
+	}
+}
