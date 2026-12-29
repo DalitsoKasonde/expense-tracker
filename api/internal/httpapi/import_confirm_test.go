@@ -349,3 +349,29 @@ func TestAnImportWaitsForAnAccountBeingChanged(t *testing.T) {
 		t.Errorf("status = %d, want the import refused", got)
 	}
 }
+
+func TestEveryClashingCategoryIsNamedAtOnce(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	// Food already has an expense category in another case, so it is not in the way.
+	if _, err := l.db.Exec(ctx, `
+		insert into categories (user_id, name, category_group)
+		values ($1, 'Church', 'income'), ($1, 'Rent', 'income'), ($1, 'Food', 'income'), ($1, 'food', 'expense')
+	`, l.userID); err != nil {
+		t.Fatal(err)
+	}
+	id := l.preparedImport(ctx, importedExpense(account, "Rent", 100), importedExpense(account, "Food", 100), importedExpense(account, "Church", 100))
+	response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"Church", "Rent"`) || strings.Contains(response.Body.String(), "Food") {
+		t.Errorf("status = %d: %s", response.Code, response.Body)
+	}
+
+	if _, err := l.db.Exec(ctx, `update categories set name = name || ' income' where user_id = $1 and name in ('Church', 'Rent')`, l.userID); err != nil {
+		t.Fatal(err)
+	}
+	if response := l.send("POST", "/v1/imports/"+id+"/confirm", "", nil); response.Code != http.StatusOK {
+		t.Errorf("after renaming: %d %s", response.Code, response.Body)
+	}
+	l.wantBalance(account, -300)
+}

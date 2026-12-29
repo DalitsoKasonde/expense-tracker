@@ -236,6 +236,9 @@ func (s *ImportStore) Confirm(ctx context.Context, id, userID string, incomeSour
 	if err != nil {
 		return Import{}, err
 	}
+	if err := checkImportCategories(ctx, tx, userID, entries); err != nil {
+		return Import{}, err
+	}
 	labels := importLabels{tx: tx, userID: userID, categories: map[string]string{}, incomeSources: map[string]string{}}
 	checked := map[string]bool{}
 	for index, entry := range entries {
@@ -433,6 +436,41 @@ func checkImportAccount(ctx context.Context, tx pgx.Tx, userID, accountID, curre
 	return nil
 }
 
+// checkImportCategories names every category in the way at once, so the person
+// can rename them all before confirming again. Names are unique across groups: an
+// income category called "Church" stops an expense one from being created.
+func checkImportCategories(ctx context.Context, tx pgx.Tx, userID string, entries []ImportEntry) error {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if name := trimmed(entry.CategoryName); name != "" {
+			names = append(names, name)
+		}
+	}
+	rows, err := tx.Query(ctx, `
+		select c.name from categories c
+		where c.user_id = $1 and c.name = any($2::text[]) and c.category_group <> 'expense'
+		  and not exists (
+			select 1 from categories e
+			where e.user_id = $1 and e.category_group = 'expense' and lower(btrim(e.name)) = lower(c.name)
+		  )
+		order by c.name
+	`, userID, names)
+	if err != nil {
+		return err
+	}
+	clashes, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	switch len(clashes) {
+	case 0:
+		return nil
+	case 1:
+		return invalid("Nothing was imported: the workbook has expenses called %q, but your category with that name is not an expense category. Rename it in Settings, then confirm again.", clashes[0])
+	}
+	return invalid("Nothing was imported: the workbook has expenses called \"%s\", but your categories with those names are not expense categories. Rename them in Settings, then confirm again.", strings.Join(clashes, "\", \""))
+}
+
 // importLabels finds the categories and income sources an import names, creating
 // the missing ones in the same transaction so a failed import leaves none behind.
 type importLabels struct {
@@ -446,8 +484,7 @@ func (l importLabels) category(ctx context.Context, name string) (string, error)
 	if id, ok := l.categories[key]; ok {
 		return id, nil
 	}
-	// Names are unique across groups, so an income category called "Church" stops
-	// an expense one from being created.
+	// Clashes were ruled out before the first row; this catches one made since.
 	var id, group string
 	find := func() error {
 		return l.tx.QueryRow(ctx, `
