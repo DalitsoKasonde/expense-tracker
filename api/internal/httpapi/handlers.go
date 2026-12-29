@@ -677,6 +677,12 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 
 	if req.LoanID != nil {
 		if err := s.loans.CheckMovementCurrency(r.Context(), claims.UserID, *req.LoanID, currency); err != nil {
+			// A 400 is shown to the person; anything else the offline queue would
+			// keep retrying, and this loan will not appear by itself.
+			if errors.Is(err, store.ErrNotFound) || store.IsInvalidReference(err) {
+				http.Error(w, invalidEntryReference, http.StatusBadRequest)
+				return
+			}
 			writeSettingsError(w, err, "could not validate the loan")
 			return
 		}
@@ -861,12 +867,14 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, result)
 }
 
+const invalidEntryReference = "something this entry uses is no longer available; check its account, category and date"
+
 // writeCreateEntryError separates an entry that can never be saved as it stands
 // from a server that is having a bad moment: the offline queue shows the first
 // to the person and keeps retrying the second.
 func writeCreateEntryError(w http.ResponseWriter, r *http.Request, operation, publicMessage string, err error) {
 	if store.IsInvalidReference(err) {
-		http.Error(w, "something this entry uses is no longer available; check its account, category and date", http.StatusBadRequest)
+		http.Error(w, invalidEntryReference, http.StatusBadRequest)
 		return
 	}
 	writeInternalError(w, r, operation, publicMessage, err)

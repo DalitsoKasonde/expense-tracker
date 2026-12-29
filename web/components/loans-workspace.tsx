@@ -123,6 +123,7 @@ export function LoansWorkspace() {
   }
 
   function openEdit(loan: LoanSummary) {
+    setStatus("");
     setEditForm({
       loanId: loan.id, creditorName: loan.creditorName, isForced: loan.isForced,
       amount: fromMinor(loan.principalBorrowed),
@@ -174,7 +175,7 @@ export function LoansWorkspace() {
           <strong>What you owe</strong>
           <span className="muted">Add a loan once, then record repayments directly from its row.</span>
         </div>
-        <button className="btn btn-primary" type="button" onClick={() => setCreateOpen(true)}>Add loan</button>
+        <button className="btn btn-primary" type="button" onClick={() => { setStatus(""); setCreateOpen(true); }}>Add loan</button>
       </div>
 
       <div className="statsGrid">

@@ -94,6 +94,16 @@ func TestALoanMovesOnlyInItsOwnCurrency(t *testing.T) {
 		t.Errorf("general entry: %d %s", response.Code, response.Body)
 	}
 
+	entry["accountId"], entry["currency"] = kwacha, "ZMW"
+	stranger := newLedger(t)
+	theirs := stranger.loan("Private lender", "ZMW", stranger.currencyAccount("Theirs", "ZMW", 0), 100)
+	for name, id := range map[string]string{"blank": "", "malformed": "loan", "someone else's": theirs} {
+		entry["loanId"] = id
+		if response := l.send("POST", "/v1/transactions", "", entry); response.Code != http.StatusBadRequest {
+			t.Errorf("%s loan: %d %s", name, response.Code, response.Body)
+		}
+	}
+
 	movement["cashAccountId"], movement["currency"] = kwacha, "ZMW"
 	if response := l.send("POST", "/v1/loans/"+loan+"/repayments", "", movement); response.Code != http.StatusCreated {
 		t.Errorf("repayment in the loan's currency: %d %s", response.Code, response.Body)

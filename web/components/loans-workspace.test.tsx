@@ -149,5 +149,10 @@ describe("loans workspace", () => {
     const dialog = screen.getByRole("dialog", { name: "Repay Dollar lender" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Record repayment" }));
     await waitFor(() => expect(dialog).toHaveTextContent("this loan is in USD"));
+
+    // The refusal belongs to that repayment, not to whatever is opened next.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("dialog", { name: "Edit Dollar lender" })).not.toHaveTextContent("this loan is in USD");
   });
 });
