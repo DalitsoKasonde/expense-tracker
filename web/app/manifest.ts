@@ -43,8 +43,8 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
       },
       {
-        name: "Finance",
-        short_name: "Finance",
+        name: "Money",
+        short_name: "Money",
         description: "Open your money overview",
         url: "/finance",
         icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],

@@ -11,7 +11,7 @@ export function FinanceTabs() {
   if (!section) return null;
 
   return (
-    <nav className="financeTabs print:hidden" aria-label="Finance">
+    <nav className="financeTabs print:hidden" aria-label="Money">
       {financeNavigation.map((item) => (
         <Link key={item.href} href={item.href} className={`rangeChip${item.href === section ? " active" : ""}`} aria-current={item.href === section ? "page" : undefined}>
           {item.label}

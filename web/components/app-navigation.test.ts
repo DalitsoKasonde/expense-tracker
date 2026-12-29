@@ -7,7 +7,7 @@ const active = (pathname: string) => mainNavigation.filter((item) => isMainItemA
 
 describe("the menu", () => {
   it("has the five places that fit across a phone", () => {
-    expect(mainNavigation.map((item) => item.label)).toEqual(["Today", "Projects", "Tasks", "Notes", "Finance"]);
+    expect(mainNavigation.map((item) => item.label)).toEqual(["Today", "Projects", "Tasks", "Notes", "Money"]);
   });
 
   it("only leads to pages that exist", () => {
@@ -19,13 +19,13 @@ describe("the menu", () => {
 
   it.each([
     ["/today", "Today"], ["/projects/p1", "Projects"], ["/tasks", "Tasks"], ["/notes/new", "Notes"],
-    ["/finance", "Finance"], ["/transactions", "Finance"], ["/investments/a1", "Finance"], ["/loans", "Finance"],
-    ["/reports", "Finance"], ["/more", "Finance"], ["/goals", "Finance"], ["/import", "Finance"], ["/settings/accounts", "Finance"], ["/add/catch-up", "Finance"],
+    ["/finance", "Money"], ["/transactions", "Money"], ["/investments/a1", "Money"], ["/loans", "Money"],
+    ["/reports", "Money"], ["/more", "Money"], ["/goals", "Money"], ["/import", "Money"], ["/settings/accounts", "Money"], ["/add/catch-up", "Money"],
   ])("marks one place for %s", (pathname, label) => {
     expect(active(pathname)).toEqual([label]);
   });
 
-  it("shows where in Finance a page is", () => {
+  it("shows where in Money a page is", () => {
     expect(financeSection("/investments/bonds")).toBe("/investments");
     expect(financeSection("/settings/categories")).toBe("/more");
     expect(financeSection("/tasks")).toBeNull();

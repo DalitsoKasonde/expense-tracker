@@ -692,7 +692,7 @@ export default function AssetDetailPage() {
       <section className="workspaceStack">
         <Breadcrumbs
           items={[
-            { label: "Finance", href: "/finance" },
+            { label: "Money", href: "/finance" },
             { label: "Portfolio", href: "/investments" },
             ...assetCategoryCrumb(asset.assetClass),
             { label: asset.name },

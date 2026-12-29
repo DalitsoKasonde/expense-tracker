@@ -14,12 +14,12 @@ export const mainNavigation: NavigationItem[] = [
   { href: "/projects" as Route, label: "Projects", icon: ProjectsIcon },
   { href: "/tasks" as Route, label: "Tasks", icon: TasksIcon },
   { href: "/notes" as Route, label: "Notes", icon: NotesIcon },
-  { href: "/finance", label: "Finance", icon: FinanceIcon },
+  { href: "/finance", label: "Money", icon: FinanceIcon },
 ];
 
 export const AddActionIcon = AddIcon;
 
-/** Within Finance: under it in the sidebar, and across the top on a phone. */
+/** Within Money: under it in the sidebar, and across the top on a phone. */
 export const financeNavigation: Array<{ href: Route; label: string }> = [
   { href: "/finance", label: "Overview" },
   { href: "/transactions", label: "Activity" },
@@ -37,7 +37,7 @@ export const moreNavigation: Array<{ href: Route; label: string; description: st
 
 const within = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-/** The part of Finance a page belongs to, or null when it is not a money page. */
+/** The part of Money a page belongs to, or null when it is not a money page. */
 export function financeSection(pathname: string): string | null {
   const section = financeNavigation.find(({ href }) => within(pathname, href));
   if (section) return section.href;

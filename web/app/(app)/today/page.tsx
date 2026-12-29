@@ -157,7 +157,7 @@ function MoneyToday() {
   const due = data?.redemptionsDue?.length ?? 0;
 
   return (
-    <PlanSection title="Money" action={<Link href="/finance" className="planLink">Open Finance</Link>}>
+    <PlanSection title="Money" action={<Link href="/finance" className="planLink">Open Money</Link>}>
       {data ? (
         <>
           <p className="text-xl font-semibold text-on-surface"><Money amountMinor={data.cashBalance} currency={data.currency} /></p>

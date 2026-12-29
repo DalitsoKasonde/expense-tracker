@@ -162,7 +162,7 @@ export default function FinancePage() {
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Finance"
+        eyebrow="Money"
         title="Your money today"
         subtitle="See what is available, what changed this month, and what needs your attention."
         actions={<><Link href="/add/catch-up" className="btn btn-ghost">Catch up</Link><Link href="/reports" className="btn btn-ghost">View reports</Link></>}

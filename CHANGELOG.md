@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- The app now opens on Today: the tasks you chose for the day, what is overdue or due, your active projects, recent notes and your balance. The money overview that used to be Home is under Finance and has not changed. To open on it instead, go to Settings › Preferences › Open first
+- The app now opens on Today: the tasks you chose for the day, what is overdue or due, your active projects, recent notes and your balance. The money overview that used to be Home is under Money and has not changed. To open on it instead, go to Settings › Preferences › Open first
 - Projects, tasks and notes are new. A project holds tasks as a list or a board; a task can have subtasks, a due date and a place on today's list; a note saves as you write
 - If a note was changed on another device while you were editing it, you see both versions and choose, instead of one replacing the other
 - Words typed in a note or task while offline are kept on your device and saved when you reconnect. Adding a task, or ticking one off, still needs a connection and says so

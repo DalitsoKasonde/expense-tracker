@@ -30,21 +30,21 @@ describe("Expenses navigation", () => {
 
   it("marks the current place on a phone and opens Add from anywhere", () => {
     render(<BottomNav />);
-    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Today", "Projects", "Tasks", "Notes", "Finance"]);
-    expect(screen.getByRole("link", { name: "Finance" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Today", "Projects", "Tasks", "Notes", "Money"]);
+    expect(screen.getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
 
-  it("opens Finance in the sidebar on the page being read, and signs out safely", () => {
+  it("opens Money in the sidebar on the page being read, and signs out safely", () => {
     render(<SidebarNav />);
     expect(screen.getByRole("img", { name: "Inscribed" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Finance" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Money" })).not.toHaveAttribute("aria-current");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(mocks.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the money pages out of the sidebar until Finance is open", () => {
+  it("keeps the money pages out of the sidebar until Money is open", () => {
     mocks.path = "/tasks";
     render(<><SidebarNav /><FinanceTabs /></>);
     expect(screen.queryByRole("link", { name: "Activity" })).not.toBeInTheDocument();

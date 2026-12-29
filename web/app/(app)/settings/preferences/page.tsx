@@ -139,7 +139,7 @@ export default function PreferencesSettingsPage() {
             disabled={loading}
           >
             <option value="today">Today: tasks, projects and notes</option>
-            <option value="finance">Finance: your money overview</option>
+            <option value="finance">Money: balances, spending and investments</option>
           </select>
         </div>
 

@@ -38,7 +38,7 @@ export function SidebarNav() {
         {mainNavigation.map((item) => {
           const Icon = item.icon;
           const active = isMainItemActive(currentPath, item);
-          // With Finance open, the page inside it is the one marked.
+          // With Money open, the page inside it is the one marked.
           const open = item.href === "/finance" && active;
           return (
             <Fragment key={item.href}>
