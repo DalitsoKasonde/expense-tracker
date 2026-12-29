@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -337,6 +338,10 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 
 	router.Get("/v1/week", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
 		return plan.Week(r.Context(), userID, today())
+	}))
+	router.Get("/v1/calendar", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		date := today()
+		return plan.Calendar(r.Context(), userID, cmp.Or(r.URL.Query().Get("month"), date[:len("2006-01")]), date)
 	}))
 	// Named by the date of its Monday.
 	router.Get("/v1/weeks/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {

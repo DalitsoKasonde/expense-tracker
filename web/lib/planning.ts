@@ -104,6 +104,23 @@ export type Week = {
   currency: string;
 };
 
+export type CalendarTask = Task & { day: string };
+export type CalendarProject = { id: string; name: string; day: string };
+export type CalendarMoney = {
+  id: string;
+  assetId: string;
+  name: string;
+  kind: "coupon" | "principal_redemption";
+  day: string;
+  amountMinor: number;
+  currency: string;
+  /** Expected until the person confirms that it came. */
+  received: boolean;
+};
+
+/** One month, with the days of other months that share its first and last weeks. */
+export type Calendar = { date: string; month: string; tasks: CalendarTask[]; hasMoreTasks: boolean; projects: CalendarProject[]; money: CalendarMoney[] };
+
 /** `week` is the date of its Monday. */
 export type WeekReview = { week: string; review: string; updatedAt: string | null };
 
@@ -189,6 +206,26 @@ export function addDays(date: string, days: number) {
 /** The Monday of the week a date is in, which is what the week is known by. */
 export function mondayOf(date: string) {
   return addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+}
+
+/** The month `months` after one written like "2026-12". */
+export function addMonths(month: string, months: number) {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 7);
+}
+
+/** "December 2026" */
+export function monthName(month: string) {
+  return formatDate(`${month}-01`, { month: "long", year: "numeric" });
+}
+
+/** Every day of the weeks a month touches, from a Monday to a Sunday. */
+export function monthDays(month: string) {
+  const days: string[] = [];
+  const after = `${addMonths(month, 1)}-01`;
+  for (let day = mondayOf(`${month}-01`); day < after || days.length % 7; day = addDays(day, 1)) days.push(day);
+  return days;
 }
 
 /** "Today", or "Wed". */

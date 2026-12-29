@@ -44,7 +44,7 @@ describe("Expenses navigation", () => {
     expect(mocks.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it.each([["Week", "/week"], ["Goals", "/vision"], ["Habits", "/habits"]])("reaches %s from the top of Today on a phone", (name, path) => {
+  it.each([["Week", "/week"], ["Calendar", "/calendar"], ["Goals", "/vision"], ["Habits", "/habits"]])("reaches %s from the top of Today on a phone", (name, path) => {
     mocks.path = path;
     render(<><BottomNav /><SectionTabs /></>);
     expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
