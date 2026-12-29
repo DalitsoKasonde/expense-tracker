@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Administrators: backups work with PostgreSQL 17 again, and there is now a tested way to open and restore one (see deploy/README.md)
 - An account whose entries have all been deleted can be removed; it used to fail with an error
 - An entry can no longer be moved out of an account you have closed, or saved into one that is being closed at that moment
 - The account behind a loan or savings group can no longer be closed on its own, which left the loan or group unable to record anything

@@ -65,6 +65,22 @@ jobs:
           go-version: "1.25"
           cache-dependency-path: api/go.sum
       - run: go build ./...
+      # The backup test has to use the tools production will use, not the
+      # runner's: pg_dump refuses a newer server, and only the image says which
+      # version is shipped.
+      - name: Use the image's PostgreSQL tools
+        run: |
+          set -euo pipefail
+          docker build --quiet --tag expenses-api:ci .
+          mkdir -p "$RUNNER_TEMP/pgtools"
+          for tool in pg_dump pg_restore; do
+            printf '%s\n' '#!/bin/sh' \
+              "exec docker run --rm --network host --user \"\$(id -u)\" --env PGPASSWORD --env PGSSLMODE --env PGCONNECT_TIMEOUT --volume /tmp:/tmp --entrypoint $tool expenses-api:ci \"\$@\"" \
+              > "$RUNNER_TEMP/pgtools/$tool"
+            chmod +x "$RUNNER_TEMP/pgtools/$tool"
+          done
+          echo "$RUNNER_TEMP/pgtools" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pgtools/pg_dump" --version
       - run: go test ./...
 
   # Images are built here, never on the production VM: the Droplet is

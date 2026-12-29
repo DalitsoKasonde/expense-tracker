@@ -117,6 +117,44 @@ Each app stays fully isolated in its own compose project; the only shared
 things are the VM's resources and the one `traefik-public` network + Traefik
 instance.
 
+## Restoring a backup
+
+Backups made from the admin console are encrypted files in the
+`expenses_backups` volume (`/var/lib/expenses/backups` in the API container).
+Opening one takes the `BACKUP_ENCRYPTION_KEY` it was made with. CI makes a
+backup with the shipped image, follows these steps and compares every table.
+
+Always restore into a **new, empty** database and check it before pointing the
+app at it. Never restore over the live one.
+
+1. Decrypt it. The whole file is checked first, so a damaged backup or the
+   wrong key stops here. The result is readable by anyone who gets hold of it.
+
+   ```bash
+   docker exec chuma-api ./adminctl decrypt-backup \
+     /var/lib/expenses/backups/<file>.dump.enc /tmp/restore.dump
+   ```
+
+   Without the server, `go run ./cmd/adminctl decrypt-backup <file> <new file>`
+   in `api/` does the same, with the key in the environment.
+
+2. Create an empty database owned by the app's user, on PostgreSQL 17 or newer,
+   and restore into it. It is all or nothing: an error leaves it empty.
+
+   ```bash
+   pg_restore --no-owner --no-acl --exit-on-error --single-transaction \
+     --dbname "postgres://<user>@<host>/<new database>" /tmp/restore.dump
+   ```
+
+3. Start the app against it. On startup it applies any migrations newer than the
+   backup. Check the accounts, net worth and latest entries.
+
+4. Delete the decrypted file.
+
+Rolling the app back to an older image does not undo database migrations, so a
+backup is the only way back from a bad one. The backup lists itself as still
+running in the restored database; that is expected.
+
 ## Notes
 
 - Deploy workflow secrets: `VM_HOST`, `VM_USER`, `VM_SSH_KEY` and
