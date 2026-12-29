@@ -462,7 +462,7 @@ export default function AddInvestmentPage() {
       <section className="grid gap-6">
         <Breadcrumbs
           items={[
-            { label: "Home", href: "/today" },
+            { label: "Finance", href: "/finance" },
             { label: "Portfolio", href: "/investments" },
             { label: "Add investment" },
           ]}

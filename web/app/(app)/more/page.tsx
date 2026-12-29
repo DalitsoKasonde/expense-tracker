@@ -8,7 +8,7 @@ import { moreNavigation } from "@/components/app-navigation";
 export default function MorePage() {
   return (
     <PageShell>
-      <PageHeader title="More" subtitle="Loans, goals, reports, imports, and account setup." />
+      <PageHeader title="More" subtitle="Savings goals, imports, and account setup." />
       <nav className="grid gap-3 sm:grid-cols-2" aria-label="More destinations">
         {moreNavigation.map((item) => (
           <Link

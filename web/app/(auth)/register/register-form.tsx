@@ -78,7 +78,7 @@ export function RegisterForm() {
         return;
       }
 
-      router.push("/today");
+      router.push("/start");
       router.refresh();
     } catch (requestError) {
       setError(

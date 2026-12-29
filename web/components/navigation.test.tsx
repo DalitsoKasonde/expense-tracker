@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BottomNav } from "./bottom-nav";
+import { FinanceTabs } from "./finance-tabs";
 import { SidebarNav } from "./sidebar-nav";
 import MorePage from "@/app/(app)/more/page";
 import { SettingsNav } from "./settings-nav";
@@ -27,29 +28,33 @@ describe("Expenses navigation", () => {
     mocks.signOut.mockClear();
   });
 
-  it("marks the current mobile destination and exposes quick add", () => {
+  it("marks the current place on a phone and opens Add from anywhere", () => {
     render(<BottomNav />);
-    expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Today", "Projects", "Tasks", "Notes", "Finance"]);
+    expect(screen.getByRole("link", { name: "Finance" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "More" })).toHaveAttribute("href", "/more");
   });
 
-  it("renders desktop destinations and signs out safely", () => {
+  it("opens Finance in the sidebar on the page being read, and signs out safely", () => {
     render(<SidebarNav />);
     expect(screen.getByRole("img", { name: "Inscribed" })).toBeInTheDocument();
-    expect(screen.getByText("Expenses")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Portfolio" })).toHaveAttribute("href", "/investments");
-    expect(screen.getByRole("link", { name: "More" })).toHaveAttribute("href", "/more");
+    expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Finance" })).not.toHaveAttribute("aria-current");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(mocks.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps every secondary destination reachable from More", () => {
-    render(<MorePage />);
-    for (const destination of ["Loans", "Goals", "Reports", "Imports", "Settings"]) {
-      expect(screen.getByRole("link", { name: new RegExp(destination) })).toBeInTheDocument();
+  it("keeps the money pages out of the sidebar until Finance is open", () => {
+    mocks.path = "/tasks";
+    render(<><SidebarNav /><FinanceTabs /></>);
+    expect(screen.queryByRole("link", { name: "Activity" })).not.toBeInTheDocument();
+  });
+
+  it("keeps every money page reachable on a phone", () => {
+    render(<><FinanceTabs /><MorePage /></>);
+    for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Goals/, /Imports/, /Settings/]) {
+      expect(screen.getByRole("link", { name: destination })).toBeInTheDocument();
     }
-    expect(screen.getByRole("link", { name: /Goals/ })).toHaveAttribute("href", "/goals");
   });
 
   it("makes every settings section discoverable in the mobile tab scroller", () => {

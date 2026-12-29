@@ -1,43 +1,39 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  isNavigationItemActive,
-  moreNavigation,
-  primaryNavigation,
-  sidebarNavigation,
-} from "./app-navigation";
+import { financeNavigation, financeSection, isMainItemActive, mainNavigation, moreNavigation, parentPage } from "./app-navigation";
 
-const more = sidebarNavigation.find((item) => String(item.href) === "/more")!;
-const reports = sidebarNavigation.find((item) => String(item.href) === "/reports")!;
+const active = (pathname: string) => mainNavigation.filter((item) => isMainItemActive(pathname, item)).map((item) => item.label);
 
-describe("navigation structure", () => {
-  it("keeps the bottom bar to five slots", () => {
-    expect(primaryNavigation).toHaveLength(5);
+describe("the menu", () => {
+  it("has the five places that fit across a phone", () => {
+    expect(mainNavigation.map((item) => item.label)).toEqual(["Today", "Projects", "Tasks", "Notes", "Finance"]);
   });
 
-  it("promotes reports, goals, and loans in the sidebar", () => {
-    const hrefs = sidebarNavigation.map((item) => String(item.href));
-    expect(hrefs).toContain("/reports");
-    expect(hrefs).toContain("/goals");
-    expect(hrefs).toContain("/loans");
-  });
-
-  it("keeps every destination reachable from the phone's More page", () => {
-    const bottomBar = primaryNavigation.map((item) => String(item.href));
-    for (const item of sidebarNavigation) {
-      const href = String(item.href);
-      if (href === "/more" || bottomBar.includes(href)) continue;
-      expect(moreNavigation.map(({ href: moreHref }) => String(moreHref))).toContain(href);
+  it("only leads to pages that exist", () => {
+    for (const { href } of [...mainNavigation, ...financeNavigation, ...moreNavigation]) {
+      const folder = join(process.cwd(), "app/(app)", href);
+      expect(existsSync(join(folder, "page.tsx")) || existsSync(join(folder, "[[...id]]/page.tsx")), href).toBe(true);
     }
   });
-});
 
-describe("isNavigationItemActive", () => {
-  it("marks a promoted destination active without also lighting up More", () => {
-    expect(isNavigationItemActive("/reports", reports)).toBe(true);
-    expect(isNavigationItemActive("/reports", more)).toBe(false);
+  it.each([
+    ["/today", "Today"], ["/projects/p1", "Projects"], ["/tasks", "Tasks"], ["/notes/new", "Notes"],
+    ["/finance", "Finance"], ["/transactions", "Finance"], ["/investments/a1", "Finance"], ["/loans", "Finance"],
+    ["/reports", "Finance"], ["/more", "Finance"], ["/goals", "Finance"], ["/import", "Finance"], ["/settings/accounts", "Finance"], ["/add/catch-up", "Finance"],
+  ])("marks one place for %s", (pathname, label) => {
+    expect(active(pathname)).toEqual([label]);
   });
 
-  it("still treats settings as living under More", () => {
-    expect(isNavigationItemActive("/settings/accounts", more)).toBe(true);
+  it("shows where in Finance a page is", () => {
+    expect(financeSection("/investments/bonds")).toBe("/investments");
+    expect(financeSection("/settings/categories")).toBe("/more");
+    expect(financeSection("/tasks")).toBeNull();
+  });
+
+  it("offers a way back only from inside a list", () => {
+    expect(parentPage("/projects/p1")).toEqual({ href: "/projects", label: "Projects" });
+    expect(parentPage("/projects")).toBeNull();
+    expect(parentPage("/investments/a1")).toBeNull();
   });
 });

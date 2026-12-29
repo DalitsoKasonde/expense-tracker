@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { useApiCall } from "@/lib/client-api";
 import { supportedCurrencies } from "@/lib/currencies";
@@ -17,6 +18,7 @@ type UserPreferences = {
   emailDigestFrequency: DigestFrequency;
   emailMutedNotificationTypes: string[];
   emailLoggingReminder: boolean;
+  startScreen: "today" | "finance";
 };
 
 const colorSchemes: Array<{ value: ColorScheme; label: string }> = [
@@ -26,6 +28,7 @@ const colorSchemes: Array<{ value: ColorScheme; label: string }> = [
 
 export default function PreferencesSettingsPage() {
   const apiCall = useApiCall();
+  const { status: sessionStatus } = useSession();
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
   const [form, setForm] = useState<UserPreferences>({
@@ -36,6 +39,7 @@ export default function PreferencesSettingsPage() {
     emailDigestFrequency: "off",
     emailMutedNotificationTypes: [],
     emailLoggingReminder: false,
+    startScreen: "today",
   });
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
@@ -44,12 +48,16 @@ export default function PreferencesSettingsPage() {
   const saveVersionRef = useRef(0);
 
   useEffect(() => {
+    // Opened directly, the page is on screen before the session is. Asking then
+    // is refused, and a page that never loaded the settings does not save them.
+    if (sessionStatus === "loading") return;
     void apiCallRef.current<UserPreferences>("/v1/user/preferences")
       .then((prefs) => {
         setForm({
           ...prefs,
           emailMutedNotificationTypes: prefs.emailMutedNotificationTypes ?? [],
           emailLoggingReminder: prefs.emailLoggingReminder ?? false,
+          startScreen: prefs.startScreen ?? "today",
         });
         lastSavedRef.current = JSON.stringify(prefs);
         primeUserCurrency(prefs.defaultCurrency);
@@ -59,7 +67,7 @@ export default function PreferencesSettingsPage() {
       })
       .catch((error) => setStatus(error instanceof Error ? error.message : "Failed to load preferences"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [sessionStatus]);
 
   useEffect(() => {
     if (!hasLoaded || loading) {
@@ -119,6 +127,19 @@ export default function PreferencesSettingsPage() {
             {supportedCurrencies.map((currency) => (
               <option key={currency} value={currency}>{currency}</option>
             ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="startScreen">Open first</label>
+          <select
+            id="startScreen"
+            value={form.startScreen}
+            onChange={(event) => setForm((current) => ({ ...current, startScreen: event.target.value as UserPreferences["startScreen"] }))}
+            disabled={loading}
+          >
+            <option value="today">Today: tasks, projects and notes</option>
+            <option value="finance">Finance: your money overview</option>
           </select>
         </div>
 

@@ -4,9 +4,10 @@ import PreferencesSettingsPage from "./page";
 
 const mocks = vi.hoisted(() => ({
   apiCall: vi.fn(),
+  sessionStatus: "authenticated",
 }));
 
-vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { id: "me" } }, status: mocks.sessionStatus }) }));
 vi.mock("@/lib/client-api", () => ({
   useApiCall: () => mocks.apiCall,
 }));
@@ -19,6 +20,7 @@ const savedPreferences = {
   emailDigestFrequency: "off",
   emailMutedNotificationTypes: [] as string[],
   emailLoggingReminder: false,
+  startScreen: "today",
 };
 
 const catalogue = {
@@ -50,6 +52,18 @@ describe("PreferencesSettingsPage", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("waits for the session before loading, so a page opened directly can still save", async () => {
+    mocks.sessionStatus = "loading";
+    const view = render(<PreferencesSettingsPage />);
+    expect(mocks.apiCall).not.toHaveBeenCalled();
+    mocks.sessionStatus = "authenticated";
+    await act(async () => { view.rerender(<PreferencesSettingsPage />); });
+    expect(mocks.apiCall).toHaveBeenCalledWith("/v1/user/preferences");
+    fireEvent.change(screen.getByLabelText("Open first"), { target: { value: "finance" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(mocks.apiCall).toHaveBeenLastCalledWith("/v1/user/preferences", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({ startScreen: "finance" }) }));
   });
 
   async function renderPage() {

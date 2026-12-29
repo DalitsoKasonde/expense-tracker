@@ -23,6 +23,7 @@ const PERSONAL_KEYS = [
   "expenses.recentFeesByAccount",
   "expenses.recentCategoriesByEntryKind",
   "expenses.catchUpDraft",
+  "expenses.planDrafts",
   "chuma:onboarding",
 ] as const;
 

@@ -136,7 +136,7 @@ export default function OnboardingPage() {
         if (ignore) return;
         if (onboarding.completed) {
           window.localStorage.removeItem(draftKey);
-          router.replace("/today");
+          router.replace("/start");
           return;
         }
         setHydrated(true);
@@ -150,7 +150,7 @@ export default function OnboardingPage() {
             if (ignore) return;
             if (Array.isArray(existing) && existing.length) {
               window.localStorage.removeItem(draftKey);
-              router.replace("/today");
+              router.replace("/start");
               return;
             }
             setHydrated(true);
@@ -599,11 +599,11 @@ export default function OnboardingPage() {
               type="button"
               className="btn btn-ghost justify-self-start"
               onClick={() => {
-                router.push("/today");
+                router.push("/start");
                 router.refresh();
               }}
             >
-              Go to Home
+              Open the app
             </button>
           </section>
         ) : null}

@@ -64,7 +64,7 @@ describe("LoginForm", () => {
     finishApiSession?.();
     mocks.signIn.mockResolvedValue({ ok: true });
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/today"));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/start"));
   });
 
   it("sends system administrators to the isolated admin console", async () => {
@@ -106,6 +106,6 @@ describe("LoginForm", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
 
-    expect(mocks.signIn).toHaveBeenCalledWith("google", { callbackUrl: "/today" });
+    expect(mocks.signIn).toHaveBeenCalledWith("google", { callbackUrl: "/start" });
   });
 });

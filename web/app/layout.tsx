@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
-import { Quicksand } from "next/font/google";
+import { Marcellus, Quicksand } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { SyncStatus } from "@/components/sync-status";
@@ -10,6 +10,14 @@ import "./globals.css";
 const quicksand = Quicksand({
   subsets: ["latin"],
   variable: "--font-quicksand",
+  display: "swap",
+});
+
+// Page and section headings in the signed-in app. It has one weight.
+const marcellus = Marcellus({
+  subsets: ["latin"],
+  weight: "400",
+  variable: "--font-marcellus",
   display: "swap",
 });
 
@@ -54,14 +62,16 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  // The fonts are named here, not on <body>: the tokens in globals.css that use
+  // them are resolved on :root, and would come out empty one level further down.
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${quicksand.variable} ${marcellus.variable}`} suppressHydrationWarning>
       <head>
         {/* Applies the stored/OS theme before first paint so dark mode never
             flashes light while preferences load. */}
         <script dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
       </head>
-      <body className={quicksand.variable} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <Providers>
           <ServiceWorkerRegister />
           <SyncStatus />

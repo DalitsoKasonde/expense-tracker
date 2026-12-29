@@ -76,7 +76,7 @@ describe("RegisterForm", () => {
         }),
       );
     });
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/today"));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/start"));
   });
 
   it("shows the API error when registration is rejected", async () => {

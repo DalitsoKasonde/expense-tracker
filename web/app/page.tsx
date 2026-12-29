@@ -20,7 +20,7 @@ export default async function HomePage() {
     if (session?.user?.role === "system_admin") {
       redirect("/admin");
     }
-    redirect("/today");
+    redirect("/start");
   }
 
   return <HomePageContent />;

@@ -3,7 +3,10 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellIcon, FeedbackIcon, SettingsIcon } from "./nav-icons";
+import { usePathname } from "next/navigation";
+import { parentPage } from "./app-navigation";
+import { BackIcon, BellIcon, FeedbackIcon, SettingsIcon } from "./nav-icons";
+import { useSession } from "next-auth/react";
 import { useApiCall } from "@/lib/client-api";
 import { signOutEverywhere } from "@/lib/browser-auth";
 import { FeedbackButton } from "@/components/feedback-button";
@@ -29,6 +32,8 @@ type NotificationsResponse = {
 
 export function TopNav({ initials, email }: TopNavProps) {
   const apiCall = useApiCall();
+  const { status: sessionStatus } = useSession();
+  const parent = parentPage(usePathname() ?? "");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
@@ -61,8 +66,9 @@ export function TopNav({ initials, email }: TopNavProps) {
   }, [apiCall]);
 
   useEffect(() => {
-    loadNotifications();
-  }, [loadNotifications]);
+    // Before the session is known the request can only be refused.
+    if (sessionStatus !== "loading") loadNotifications();
+  }, [loadNotifications, sessionStatus]);
 
   useEffect(() => {
     function handlePointerDown(event: MouseEvent) {
@@ -116,6 +122,12 @@ export function TopNav({ initials, email }: TopNavProps) {
   return (
     <header className="appTopBar print:hidden">
       <div className="appTopBarInner">
+        {parent ? (
+          <Link href={parent.href} className="appBackLink">
+            <BackIcon aria-hidden="true" />
+            {parent.label}
+          </Link>
+        ) : null}
         <div className="relative" ref={notificationsRef}>
           <button
             type="button"

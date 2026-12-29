@@ -1,293 +1,177 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import type { Route } from "next";
 import { useSession } from "next-auth/react";
-import { useApiCall } from "@/lib/client-api";
-import { belongsTo, getPendingTransactions } from "@/lib/offline-db";
-import { useUserCurrency } from "@/lib/use-user-currency";
-import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
 import { LoggingGapBanner } from "@/components/logging-gap-banner";
+import { TodayIcon } from "@/components/nav-icons";
+import { DayHero } from "@/components/planning/day-hero";
+import { PlanAlert, PlanSection, PlanSkeleton, Progress } from "@/components/planning/plan-page";
+import { TaskRow, TodayToggle } from "@/components/planning/task-row";
+import { QuickAddButton } from "@/components/quick-add/quick-add";
+import { AsyncErrorState, Button, buttonClass, LoadingSkeleton, Money, PageShell } from "@/components/ui";
 import { useEntriesChanged } from "@/lib/entries-bus";
-import { adaptSavingsGoals, outstandingLiabilityAccounts, type SavingsGoal } from "@/lib/dashboard-adapters";
-import { formatMoney } from "@/lib/format-money";
-import { buildNextSteps } from "@/lib/next-steps";
-import {
-  AccountCard,
-  Button,
-  buttonClass,
-  ChartCard,
-  EmptyState,
-  LoadingSkeleton,
-  MetricCard,
-  PageHeader,
-  PageShell,
-  SavingsGoalCard,
-  TransactionRow,
-  type TransactionRowData,
-} from "@/components/ui";
-import { AddEntryButton } from "@/components/add-entry-button";
-
-type InsightSummary = {
-  currency?: string;
-  freeCashFlow: number;
-  netWorthChange: number;
-  wealthBuildRateBps?: number | null;
-  debtRemaining: number;
-  interestLeakageBps?: number | null;
-  borrowedDependencyBps?: number | null;
-  alerts: string[];
-};
-
-type SavingsGroupResponse = {
-  id: string;
-  accountId: string;
-  name: string;
-  isShareoutGroup: boolean;
-  targetMinor?: number | null;
-  contributedMinor?: number;
-  currentBalance?: number;
-};
-
-type OnboardingStatus = {
-  completed: boolean;
-  interests: string[];
-};
+import { daySummary, noteName, whenChosen, whenSaved, type Task, type TodayPlan } from "@/lib/planning";
+import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
+import { usePlan, usePlanChange } from "@/lib/use-planning";
 
 export default function TodayPage() {
   const { data: session } = useSession();
-  const apiCall = useApiCall();
-  const apiCallRef = useRef(apiCall);
-  apiCallRef.current = apiCall;
-  const { data, loading: dashboardLoading, error: dashboardError, reload: reloadDashboard } = useUnifiedDashboard();
-  const { currency: reportingCurrency, loading: currencyLoading } = useUserCurrency();
-  const [transactions, setTransactions] = useState<TransactionRowData[]>([]);
-  const [insights, setInsights] = useState<InsightSummary | null>(null);
-  const [groups, setGroups] = useState<SavingsGroupResponse[]>([]);
-  const [onboardingInterests, setOnboardingInterests] = useState<string[]>([]);
-  const [secondaryLoading, setSecondaryLoading] = useState(true);
-  const [secondaryNonce, setSecondaryNonce] = useState(0);
+  const { data: plan, error, loading, reload } = usePlan<TodayPlan>("/v1/today");
+  const { change, error: changeError } = usePlanChange();
 
-  useEffect(() => {
-    if (!session?.accessToken) {
-      setSecondaryLoading(false);
-      return;
-    }
-    if (currencyLoading) return;
-    let ignore = false;
-    async function loadSupportingData() {
-      setSecondaryLoading(true);
-      const api = apiCallRef.current;
-      // Each fetch degrades independently: on a lossy link one failed call must
-      // not blank out the whole page or leave an unhandled rejection. Missing
-      // data simply renders as an empty section until the next reload.
-      const [recent, insightResult, groupResult, onboarding, pending] = await Promise.all([
-        api<TransactionRowData[]>("/v1/transactions?limit=5").catch(() => null),
-        api<InsightSummary>(`/v1/dashboard/insights?currency=${encodeURIComponent(reportingCurrency)}`).catch(() => null),
-        api<SavingsGroupResponse[]>("/v1/savings-groups").catch(() => []),
-        api<OnboardingStatus>("/v1/onboarding/status").catch(() => null),
-        getPendingTransactions().catch(() => []),
-      ]);
-      if (ignore) return;
-      const pendingRows: TransactionRowData[] = pending.filter((item) => belongsTo(item, session?.user?.id)).map((item) => ({
-        id: item.id,
-        transactionDate: item.payload.transactionDate,
-        entryKind: item.payload.entryKind,
-        amount: item.payload.amount,
-        currency: item.payload.currency,
-        note: item.payload.note,
-        isPending: true,
-      }));
-      setTransactions([...pendingRows, ...(recent ?? [])].slice(0, 5));
-      setInsights(insightResult);
-      setGroups(groupResult ?? []);
-      setOnboardingInterests(onboarding?.interests ?? []);
-      setSecondaryLoading(false);
-    }
-    void loadSupportingData();
-    return () => { ignore = true; };
-  }, [session?.accessToken, session?.user?.id, secondaryNonce, currencyLoading, reportingCurrency]);
-
-  // Saving an entry anywhere in the app (including from the sidebar/bottom
-  // nav, which live outside this page) should be reflected here without a
-  // manual reload.
-  useEntriesChanged(() => {
-    reloadDashboard();
-    setSecondaryNonce((nonce) => nonce + 1);
-  });
-
-  const currency = data?.currency || "ZMW";
-  const goals: SavingsGoal[] = useMemo(
-    () => adaptSavingsGoals(groups, data?.accountBalances ?? [], currency),
-    [currency, data?.accountBalances, groups],
-  );
-
-  if (dashboardLoading || secondaryLoading) {
-    return <PageShell><LoadingSkeleton className="h-24" /><div className="grid gap-6 md:grid-cols-3"><LoadingSkeleton className="h-40" /><LoadingSkeleton className="h-40" /><LoadingSkeleton className="h-40" /></div><LoadingSkeleton className="h-80" /></PageShell>;
-  }
-
-  if (!data) {
-    return <PageShell><EmptyState title="Dashboard unavailable" description={dashboardError || "We could not load your financial overview. Please check your connection and try again."} action={<Button onClick={() => { reloadDashboard(); setSecondaryNonce((nonce) => nonce + 1); }}>Try again</Button>} /></PageShell>;
-  }
-
-  // The API serialises empty collections as [] now, but an older build or a
-  // partial/cached payload can still surface null here; guarding keeps a single
-  // missing field from throwing during render and blanking the whole page.
-  const accountBalances = data.accountBalances ?? [];
-  // The API's netCashFlow also takes off savings, investments and debt payments,
-  // so it does not match a card that says income minus expenses.
-  const leftAfterSpending = data.income - data.expense;
-  const assets = data.assets ?? [];
-  const savingsGroupAccountIds = new Set(groups.map((group) => group.accountId));
-  const visibleAccountBalances = accountBalances.filter((account) => !savingsGroupAccountIds.has(account.accountId));
-  const assetAccounts = visibleAccountBalances.filter((account) => account.accountClass !== "liability");
-  const liabilityAccounts = outstandingLiabilityAccounts(accountBalances);
-  // Loaded separately from the dashboard, so only used when it describes the
-  // same currency: every figure here is labelled with the dashboard's.
-  const matchingInsights = insights?.currency === currency ? insights : null;
-  const freeCashFlow = matchingInsights?.freeCashFlow ?? data.freeCashFlow;
-  const alerts = matchingInsights?.alerts ?? [];
-  const setupTasks = buildNextSteps({
-    interests: onboardingInterests,
-    hasLiabilityAccount: accountBalances.some((account) => account.accountClass === "liability"),
-    hasStock: assets.some((asset) => asset.assetClass === "stock"),
-    hasBond: assets.some((asset) => asset.assetClass === "bond"),
-    accountCount: accountBalances.length,
-    goalCount: goals.length,
-    incomeMinor: data.income,
-    expenseMinor: data.expense,
-    redemptionsDue: data.redemptionsDue,
-  });
+  const summary = plan ? daySummary(plan) : error ? "Here is what can be shown." : "Getting your day ready.";
+  const empty = plan && !plan.focus.length && !plan.overdue.length && !plan.dueToday.length && !plan.earlier.length;
 
   return (
-    <PageShell>
-      <PageHeader
-        eyebrow="Home"
-        title="Your money today"
-        subtitle="See what is available, what changed this month, and what needs your attention."
-        actions={<><Link href="/add/catch-up" className="btn btn-ghost">Catch up</Link><Link href="/reports" className="btn btn-ghost">View reports</Link></>}
-      />
-
-      <LoggingGapBanner lastEntryDate={data.lastEntryDate} />
-
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Financial summary">
-        <MetricCard label="Available balance" value={formatMoney(data.cashBalance, currency)} detail={`As of ${new Date(data.asOfDate).toLocaleDateString()}`} />
-        <MetricCard label="Left after spending" value={formatMoney(leftAfterSpending, currency)} tone={leftAfterSpending >= 0 ? "income" : "expense"} detail="Income minus expenses this month" />
-        <MetricCard label="Income" value={formatMoney(data.income, currency)} tone="income" detail="Earned this month" />
-        <MetricCard label="Expenses" value={formatMoney(data.expense, currency)} tone="expense" detail="Spent this month" />
-      </section>
-
-      <AddEntryButton className={buttonClass({ className: "sm:justify-self-start" })}>
-        <span className="mr-2 text-xl" aria-hidden="true">+</span> Add entry
-      </AddEntryButton>
-
-      <section className="card" aria-labelledby="attention-heading">
-        <div className="mb-3">
-          <p className="text-xs font-bold uppercase tracking-wider text-on-surface-soft">Next steps</p>
-          <h2 id="attention-heading" className="mt-1 text-lg font-semibold text-on-surface">Needs your attention</h2>
-        </div>
-        {(alerts.length || setupTasks.length) ? (
-          <ul className="grid gap-2">
-            {alerts.map((alert) => <li key={alert} className="rounded-md bg-warning-soft px-4 py-3 text-sm text-on-surface">{alert}</li>)}
-            {setupTasks.map((task) => (
-              <li key={`${task.href} ${task.label}`}>
-                <Link
-                  href={task.href}
-                  className="flex items-center justify-between gap-3 rounded-md bg-primary-softer px-4 py-3 text-sm font-semibold text-primary hover:bg-primary-soft"
-                >
-                  <span>{task.label}</span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState title="Nothing urgent" description="Your recorded accounts and recent activity do not need attention right now." />
-        )}
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <section className="card min-w-0 self-start overflow-hidden" aria-labelledby="latest-activity-heading">
-          <div className="flex min-w-0 items-end justify-between gap-4 border-b border-outline pb-4">
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wider text-on-surface-soft">Activity</p>
-              <h2 id="latest-activity-heading" className="mt-1 text-lg font-semibold text-on-surface">Latest activity</h2>
-              <p className="mt-1 text-xs text-on-surface-soft">Your five most recent money movements.</p>
-            </div>
-            <Link href="/transactions" className="shrink-0 text-sm font-semibold text-accent hover:underline">See all <span aria-hidden="true">→</span></Link>
-          </div>
-          {transactions.length ? <div className="min-w-0">{transactions.map((transaction) => <TransactionRow key={transaction.id} transaction={transaction} />)}</div> : <div className="pt-5"><EmptyState title="No activity yet" description="Add your first entry and it will appear here." /></div>}
-        </section>
-
-        <section>
-          <div className="mb-4 flex items-end justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-on-surface-soft">Accounts</p><h2 className="mt-1 text-lg font-semibold text-on-surface">Your balances</h2></div><Link href="/settings/accounts" className="text-sm font-semibold text-accent hover:underline">Manage</Link></div>
-          {visibleAccountBalances.length ? (
-            <div className="grid gap-5">
-              <div>
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-on-surface">Accounts</h3>
-                    <p className="text-xs text-on-surface-soft">Places where your money lives.</p>
-                  </div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-soft">{assetAccounts.length}</span>
-                </div>
-                {assetAccounts.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">{assetAccounts.slice(0, 4).map((account, index) => <AccountCard key={account.accountId} name={account.name} type={account.accountType} accountClass={account.accountClass} balanceMinor={account.balanceMinor} currency={account.currency} primary={index === 0} />)}</div> : <EmptyState title="No accounts" description="Create an account to begin tracking balances." />}
+    <>
+      <DayHero name={session?.user?.name} summary={summary} />
+      <PageShell className="planPage">
+        <PlanAlert message={changeError} />
+        <div className="todayColumns">
+          <div className="grid grid-cols-1 content-start gap-7">
+            {loading ? <PlanSkeleton /> : null}
+            {error ? <AsyncErrorState title="We couldn't load your tasks" description="Nothing has been lost. Check your connection and try again." onRetry={() => void reload()} /> : null}
+            {empty ? (
+              <div className="planEmpty">
+                <TodayIcon aria-hidden="true" />
+                <h2 className="planHeading">What would make today a good day?</h2>
+                <p>Write down one thing. You can put it in a project later, or never.</p>
+                <QuickAddButton className={buttonClass()} initialTab="task" forToday>Add a task for today</QuickAddButton>
               </div>
-              {liabilityAccounts.length ? (
-                <div>
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                      <h3 className="text-sm font-semibold text-on-surface">Money you owe</h3>
-                      <p className="text-xs text-on-surface-soft">Debt from loans you have recorded in the app.</p>
-                    </div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-soft">{liabilityAccounts.length}</span>
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-                    {liabilityAccounts.slice(0, 3).map((account, index) => (
-                      <AccountCard
-                        key={account.accountId}
-                        name={account.name}
-                        type={account.accountType}
-                        accountClass={account.accountClass}
-                        balanceMinor={account.balanceMinor}
-                        currency={account.currency}
-                        primary={index === 0}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : <EmptyState title="No accounts" description="Create an account to begin tracking balances." />}
-        </section>
-      </div>
-
-      <section>
-        <div className="mb-4 flex items-end justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-on-surface-soft">Goals</p><h2 className="mt-1 text-lg font-semibold text-on-surface">Savings progress</h2></div><Link href="/goals" className="text-sm font-semibold text-accent hover:underline">Manage goals</Link></div>
-        {goals.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{goals.slice(0, 3).map((goal) => <SavingsGoalCard key={goal.id} {...goal} href="/goals" />)}</div> : <EmptyState title="No savings goals yet" description="Create a personal target and track its progress here." action={<Link href="/goals" className="btn btn-ghost">Create a goal</Link>} />}
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
-        <ChartCard title="Income and expenses" subtitle="Current month movement" summary={`Income is ${formatMoney(data.income, currency)} and expenses are ${formatMoney(data.expense, currency)}. Left after spending: ${formatMoney(leftAfterSpending, currency)}.`}>
-          <CashFlowChart income={data.income} expense={data.expense} />
-        </ChartCard>
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1" aria-label="Financial insights">
-          <MetricCard label="Net worth" value={formatMoney(data.netWorth, currency)} detail="Assets less liabilities" />
-          <MetricCard label="Free cash flow" value={formatMoney(freeCashFlow, currency)} tone={freeCashFlow >= 0 ? "savings" : "expense"} />
-        </section>
-      </div>
-    </PageShell>
+            ) : null}
+            {plan && !empty ? <DayTasks plan={plan} change={change} /> : null}
+          </div>
+          <div className="grid grid-cols-1 content-start gap-7">
+            {plan?.projects.length ? <ActiveProjects plan={plan} /> : null}
+            {plan?.notes.length ? (
+              <PlanSection title="Recent notes" action={<Link href={"/notes" as Route} className="planLink">All</Link>}>
+                <ul className="grid gap-3">
+                  {plan.notes.slice(0, 3).map((note) => (
+                    <li key={note.id}>
+                      <Link href={`/notes/${note.id}` as Route} className="planTitleLink block truncate">{noteName(note)}</Link>
+                      <span className="text-xs text-on-surface-soft">{whenSaved(note.updatedAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </PlanSection>
+            ) : null}
+            {plan && !plan.projects.length && !plan.notes.length ? (
+              <p className="text-sm text-on-surface-soft">Projects and notes will appear here once you start one.</p>
+            ) : null}
+            <MoneyToday />
+          </div>
+        </div>
+      </PageShell>
+    </>
   );
 }
 
-function CashFlowChart({ income, expense }: { income: number; expense: number }) {
-  const max = Math.max(income, expense, 1);
-  const incomeHeight = Math.max(4, Math.round((income / max) * 150));
-  const expenseHeight = Math.max(4, Math.round((expense / max) * 150));
+function DayTasks({ plan, change }: { plan: TodayPlan; change: ReturnType<typeof usePlanChange>["change"] }) {
+  const today = plan.date;
+  const setDay = (task: Task, focusDate: string | null) => void change(`/v1/tasks/${task.id}`, { method: "PATCH", body: { focusDate } });
+  const done = plan.focus.filter((task) => task.status === "done").length;
+  const offered = [{ name: "Overdue", tasks: plan.overdue }, { name: "Due today", tasks: plan.dueToday }];
+
   return (
-    <div className="flex h-52 items-end justify-center gap-12 border-b border-l border-outline px-8 pb-0">
-      <div className="grid justify-items-center gap-2"><div className="w-16 rounded-t-md bg-income" style={{ height: incomeHeight }} /><span className="text-xs font-semibold text-on-surface-soft">Income</span></div>
-      <div className="grid justify-items-center gap-2"><div className="w-16 rounded-t-md bg-expense" style={{ height: expenseHeight }} /><span className="text-xs font-semibold text-on-surface-soft">Expenses</span></div>
-    </div>
+    <>
+      <section className="card grid gap-1" aria-label="Chosen for today">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="planHeading">Chosen for today</h2>
+          {plan.focus.length ? <span className="text-xs text-on-surface-soft">{done} of {plan.focus.length} done</span> : null}
+        </div>
+        {plan.focus.length ? (
+          <ul className="planLines">
+            {plan.focus.map((task) => (
+              <TaskRow key={task.id} task={task} today={today} change={change}>
+                <TodayToggle task={task} today={today} change={change} />
+              </TaskRow>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-2 text-sm text-on-surface-soft">Nothing yet. Choose from what is due below, or add something new.</p>
+        )}
+      </section>
+
+      {offered.map(({ name, tasks }) => tasks.length ? (
+        <PlanSection key={name} title={name}>
+          <ul className="planLines border-t border-outline">
+            {tasks.map((task) => (
+              <TaskRow key={task.id} task={task} today={today} change={change}>
+                <Button variant="ghost" size="sm" aria-label={`Do "${task.title}" today`} onClick={() => setDay(task, today)}>Do today</Button>
+              </TaskRow>
+            ))}
+          </ul>
+        </PlanSection>
+      ) : null)}
+
+      {plan.earlier.length ? (
+        <section className="planNotice" aria-label="Left from earlier">
+          <h2 className="planHeading">Left from earlier</h2>
+          <ul className="grid gap-3">
+            {plan.earlier.map((task) => (
+              <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <span className="min-w-0">
+                  <Link href={`/tasks/${task.id}` as Route} className="planTitleLink">{task.title}</Link>
+                  <span className="block text-xs text-on-surface-soft">{whenChosen(task.focusDate, today)}</span>
+                </span>
+                <span className="flex gap-4">
+                  <button type="button" className="planLink" aria-label={`Do "${task.title}" today`} onClick={() => setDay(task, today)}>Do today</button>
+                  <button type="button" className="planLink is-quiet" aria-label={`Let "${task.title}" wait`} onClick={() => setDay(task, null)}>Let it wait</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {plan.hasMoreTasks ? <p className="text-sm text-on-surface-soft">There is more waiting than fits here. <Link href={"/tasks" as Route} className="planLink">See all tasks</Link></p> : null}
+    </>
+  );
+}
+
+function ActiveProjects({ plan }: { plan: TodayPlan }) {
+  return (
+    <PlanSection title="Active projects" action={<Link href={"/projects" as Route} className="planLink">All</Link>}>
+      <ul className="grid gap-3">
+        {plan.projects.slice(0, 5).map((project) => {
+          const total = project.openTaskCount + project.doneTaskCount;
+          return (
+            <li key={project.id} className="grid gap-1">
+              <span className="flex items-baseline justify-between gap-3">
+                <Link href={`/projects/${project.id}` as Route} className="planTitleLink min-w-0 truncate">{project.name}</Link>
+                <span className="shrink-0 text-xs text-on-surface-soft">{total ? `${project.doneTaskCount} of ${total} done` : "No tasks yet"}</span>
+              </span>
+              <Progress label={project.name} done={project.doneTaskCount} total={total} />
+            </li>
+          );
+        })}
+      </ul>
+    </PlanSection>
+  );
+}
+
+function MoneyToday() {
+  const { data, loading, error, reload } = useUnifiedDashboard();
+  useEntriesChanged(reload);
+  const due = data?.redemptionsDue?.length ?? 0;
+
+  return (
+    <PlanSection title="Money" action={<Link href="/finance" className="planLink">Open Finance</Link>}>
+      {data ? (
+        <>
+          <p className="text-xl font-semibold text-on-surface"><Money amountMinor={data.cashBalance} currency={data.currency} /></p>
+          <p className="text-xs text-on-surface-soft">
+            Available balance.
+            {/* Absent from an answer saved before the API sent it. */}
+            {data.expenseToday === undefined ? null : <> <Money amountMinor={data.expenseToday} currency={data.currency} /> spent today.</>}
+          </p>
+          {due ? <Link href="/finance" className="planLink">{due === 1 ? "A bond has matured. Confirm the payment" : `${due} bonds have matured. Confirm the payments`}</Link> : null}
+          <LoggingGapBanner lastEntryDate={data.lastEntryDate} />
+        </>
+      ) : null}
+      {!data && loading ? <LoadingSkeleton className="h-14" /> : null}
+      {!data && !loading && error ? <p className="text-sm text-on-surface-soft">Your balance could not be loaded. <button type="button" className="planLink" onClick={reload}>Try again</button></p> : null}
+    </PlanSection>
   );
 }
