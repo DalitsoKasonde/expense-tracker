@@ -56,6 +56,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // The app saves this page itself (lib/device-data.ts). Handled below it would
+  // be filed with the images, which signing out does not clear.
+  if (request.headers.get("X-Save-Page")) {
+    return;
+  }
+
   // Skip API requests, development endpoints, static chunks, and the manifest
   if (
     url.pathname.includes("/v1/") ||

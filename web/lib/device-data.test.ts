@@ -8,11 +8,11 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("next-auth/react", () => ({ useSession: () => mocks.session, signOut: mocks.nextAuthSignOut }));
 
-import { finishSignOut, signOutEverywhere } from "./browser-auth";
+import { finishSignOut, readSessionState, signOutEverywhere } from "./browser-auth";
 import { loadDraft, saveDraft, type CatchUpRow } from "./catch-up";
 import { useApiCall } from "./client-api";
 import { claimDevice, releaseDevice } from "./device-data";
-import { completeSignOut, deviceUser, setDeviceTrusted, signOutPending } from "./device-user";
+import { beginSignOut, completeSignOut, deviceUser, setDeviceTrusted, signOutPending } from "./device-user";
 import { recallAccountForEntryKind, rememberAccountForEntryKind } from "./entry-preferences";
 import { getCachedData, getPendingTransactions, initDb, setCachedData } from "./offline-db";
 import { clearSavedFigures, oldestSavedFigures } from "./saved-figures";
@@ -252,6 +252,29 @@ describe("an expired session", () => {
   });
 });
 
+it("treats a session as over once its API token has run out, whatever next-auth says", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user: { id: "ana" }, error: "RefreshAccessTokenError", expired: true })));
+  await expect(readSessionState()).resolves.toBe("signed-out");
+  // A refresh that failed because the API was unreachable is not an ending.
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user: { id: "ana" }, error: "RefreshAccessTokenError", expired: false })));
+  await expect(readSessionState()).resolves.toBe("signed-in");
+});
+
+it("offers another try when a sign-out request never gets an answer", async () => {
+  await anaUsesTheApp();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    mocks.nextAuthSignOut.mockReturnValue(new Promise(() => {}));
+    beginSignOut();
+    const attempt = finishSignOut();
+    await vi.waitFor(() => expect(mocks.nextAuthSignOut).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(attempt).resolves.toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe("updating from a version that did not record owners", () => {
   it("drops unowned figures, keeps queued entries, and files typing under the signed-in person", async () => {
     await putRaw("cache", { key: PATH, data: anaFigures, timestamp: 1 });
@@ -264,6 +287,21 @@ describe("updating from a version that did not record owners", () => {
     expect(loadDraft()).toMatchObject([{ note: "Ana's lunch" }]);
     expect(store.has("expenses.catchUpDraft")).toBe(false);
   });
+});
+
+it("does not hand one person's unowned typing to the next", async () => {
+  await anaUsesTheApp();
+  store.set("expenses.catchUpDraft", JSON.stringify([row]));
+  await claimDevice("ben");
+  expect(loadDraft()).toEqual([]);
+  expect(store.has("expenses.catchUpDraft")).toBe(false);
+});
+
+it("leaves the page just opened alone when nobody was here before", async () => {
+  await claimDevice("ana");
+  expect(deletedCaches).not.toHaveBeenCalled();
+  await claimDevice("ben");
+  expect(deletedCaches).toHaveBeenCalledWith("expenses-pages");
 });
 
 it("keeps nothing personal when the browser blocks storage", async () => {

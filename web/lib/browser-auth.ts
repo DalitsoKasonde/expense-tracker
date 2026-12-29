@@ -26,11 +26,24 @@ export async function establishApiSession(credentials: Credentials) {
   }
 }
 
+// Long enough for a poor mobile link. Without a limit, one request that never
+// answers would hold every later attempt to sign out behind it.
+const ANSWER_MS = 15_000;
+
+function withinAnswerTime<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("No answer in time")), ANSWER_MS);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
 /** Whether the API no longer accepts this browser. */
 async function clearApiSession(): Promise<boolean> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/v1/auth/logout`, {
       method: "POST",
+      signal: AbortSignal.timeout(ANSWER_MS),
       credentials: "include",
     });
     // Refused as not signed in is as good as signed out.
@@ -43,13 +56,16 @@ async function clearApiSession(): Promise<boolean> {
 /**
  * What the server says about the session, as opposed to what next-auth's hook
  * reports, which is "signed out" for any failure to ask.
+ *
+ * A session whose API token has run out opens nothing any more, although
+ * next-auth's own cookie lives on for weeks, so it counts as signed out.
  */
 export async function readSessionState(): Promise<"signed-in" | "signed-out" | "unknown"> {
   try {
-    const response = await fetch("/api/auth/session", { cache: "no-store" });
+    const response = await fetch("/api/auth/session", { cache: "no-store", signal: AbortSignal.timeout(ANSWER_MS) });
     if (!response.ok) return "unknown";
-    const session = (await response.json()) as { user?: unknown } | null;
-    return session?.user ? "signed-in" : "signed-out";
+    const session = (await response.json()) as { user?: unknown; expired?: boolean } | null;
+    return session?.user && !session.expired ? "signed-in" : "signed-out";
   } catch {
     return "unknown";
   }
@@ -80,7 +96,7 @@ async function endWebSession(): Promise<boolean> {
     // Another tab may have finished this, and someone else signed in, meanwhile.
     if (!signOutPending()) return true;
     try {
-      await nextAuthSignOut({ redirect: false });
+      await withinAnswerTime(nextAuthSignOut({ redirect: false }));
     } catch {
       return false;
     }

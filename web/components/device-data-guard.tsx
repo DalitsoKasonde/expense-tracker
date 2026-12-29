@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { readSessionState } from "@/lib/browser-auth";
-import { claimDevice, releaseDevice } from "@/lib/device-data";
+import { claimDevice, releaseDevice, saveHomeForOffline } from "@/lib/device-data";
 import { deviceUser, hasUnownedItems, isDeviceUserEvent, signOutPending } from "@/lib/device-user";
 import { reloadPage } from "@/lib/page-navigation";
 import { forgetUserCurrency } from "@/lib/use-user-currency";
@@ -11,7 +11,9 @@ import { forgetUserCurrency } from "@/lib/use-user-currency";
 /** Keeps what is saved on this device in step with who is signed in on it. */
 export function DeviceDataGuard() {
   const { data: session, status } = useSession();
-  const userId = session?.user?.id;
+  // Run out, though next-auth still calls it authenticated.
+  const expired = Boolean(session?.expired);
+  const userId = expired ? undefined : session?.user?.id;
 
   useEffect(() => {
     // SignOutGate is closing the device; claiming it now would reopen it.
@@ -19,17 +21,19 @@ export function DeviceDataGuard() {
 
     if (userId) {
       if (deviceUser() !== userId) forgetUserCurrency();
-      void claimDevice(userId);
+      void claimDevice(userId).then(() => saveHomeForOffline(userId));
       return;
     }
-    if (status !== "unauthenticated") return;
+    if (status !== "unauthenticated" && !expired) return;
 
     let ignore = false;
     const releaseIfEnded = async () => {
-      if (!deviceUser() && !hasUnownedItems()) return;
+      const asked = deviceUser();
+      if (!asked && !hasUnownedItems()) return;
       // "unauthenticated" is also what being offline looks like, so ask.
       const state = await readSessionState();
-      if (!ignore && state === "signed-out" && !signOutPending()) await releaseDevice();
+      // Someone may have signed in from another tab while the answer was coming.
+      if (!ignore && state === "signed-out" && deviceUser() === asked && !signOutPending()) await releaseDevice();
     };
     const check = () => void releaseIfEnded();
     check();
@@ -38,28 +42,36 @@ export function DeviceDataGuard() {
       ignore = true;
       window.removeEventListener("online", check);
     };
-  }, [status, userId]);
+  }, [expired, status, userId]);
 
   useEffect(() => {
     if (!userId) return;
     // This page still shows userId's figures. It must not once they have signed
-    // out in another tab, or when the back button revives it afterwards.
-    const reloadIfNotTheirs = () => {
-      if (deviceUser() !== userId && !signOutPending()) reloadPage();
-    };
+    // out in another tab. While that is pending, SignOutGate covers it instead.
     const onStorage = (event: StorageEvent) => {
-      if (isDeviceUserEvent(event)) reloadIfNotTheirs();
-    };
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) reloadIfNotTheirs();
+      if (isDeviceUserEvent(event) && deviceUser() !== userId && !signOutPending()) reloadPage();
     };
     window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [userId]);
+
+  useEffect(() => {
+    // The back button can revive a page exactly as it was left. It was asleep
+    // for anything that happened since, a pending sign-out included.
+    let leftWith: string | null = null;
+    const onPageHide = () => {
+      leftWith = deviceUser();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && deviceUser() !== leftWith) reloadPage();
+    };
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     return () => {
-      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [userId]);
+  }, []);
 
   return null;
 }

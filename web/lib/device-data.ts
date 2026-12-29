@@ -4,6 +4,7 @@ import {
   removePersonalItems,
   removeUnownedItems,
   setDeviceUser,
+  signOutPending,
   trustedUsers,
 } from "./device-user";
 import { deleteCachedDataExcept } from "./offline-db";
@@ -13,6 +14,9 @@ import { deleteCachedDataExcept } from "./offline-db";
  * images together, and is still written to until the new worker takes over.
  */
 const PAGE_CACHES = ["expenses-pages", "expenses-v0.4"];
+const HOME = "/today";
+/** Tells the service worker to leave the request alone; see public/sw.js. */
+const SAVE_PAGE_HEADER = "X-Save-Page";
 
 /**
  * Drops the saved app pages, which carry the person's initials and email.
@@ -29,18 +33,45 @@ export async function deleteSavedPages() {
   }
 }
 
+/**
+ * Keeps Home on the device, so the app can be opened without a connection.
+ *
+ * The service worker saves only pages loaded whole. Signing in moves within the
+ * app, and an update discards what the last version saved, so either would
+ * otherwise leave nothing to open until the next full load.
+ */
+export async function saveHomeForOffline(userId: string) {
+  if (typeof caches === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    await navigator.serviceWorker.ready;
+    const pages = await caches.open(PAGE_CACHES[0]);
+    if (await pages.match(HOME)) return;
+    const response = await fetch(HOME, { headers: { [SAVE_PAGE_HEADER]: "1" }, cache: "no-store" });
+    // A redirect means Home is not theirs to open yet, and a sign-out meanwhile
+    // has already emptied this cache.
+    if (!response.ok || response.redirected || deviceUser() !== userId || signOutPending()) return;
+    await pages.put(HOME, response);
+    if (deviceUser() !== userId) await pages.delete(HOME);
+  } catch {
+    // Only the offline copy is missing, and the next visit tries again.
+  }
+}
+
 /** Files the device under this person, clearing up after anyone who was here before. */
 export async function claimDevice(userId: string) {
   const previous = deviceUser();
   // Switched before anything is awaited, so a late response for the previous
   // person finds that the device is no longer theirs.
   setDeviceUser(userId);
-  adoptUnownedItems(userId);
+  // Unowned typing is only theirs if nobody else was using the device.
+  if (!previous || previous === userId) adoptUnownedItems(userId);
+  else removeUnownedItems();
 
   const trusted = trustedUsers();
   if (previous && previous !== userId && !trusted.includes(previous)) removePersonalItems(previous);
   await Promise.all([
-    previous === userId ? undefined : deleteSavedPages(),
+    // With nobody before them the only saved page is the one just opened.
+    previous && previous !== userId ? deleteSavedPages() : undefined,
     deleteCachedDataExcept([...trusted, userId]),
   ]);
 }

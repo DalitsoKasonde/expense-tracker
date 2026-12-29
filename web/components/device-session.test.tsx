@@ -2,12 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  session: { data: null as null | { user: { id: string } }, status: "loading" },
+  session: { data: null as null | { user: { id: string }; expired?: boolean }, status: "loading" },
   finish: vi.fn(), state: vi.fn(), claim: vi.fn(), release: vi.fn(), login: vi.fn(), reload: vi.fn(),
 }));
 vi.mock("next-auth/react", () => ({ useSession: () => mocks.session }));
 vi.mock("@/lib/browser-auth", () => ({ finishSignOut: mocks.finish, readSessionState: mocks.state }));
-vi.mock("@/lib/device-data", () => ({ claimDevice: mocks.claim, releaseDevice: mocks.release }));
+vi.mock("@/lib/device-data", () => ({ claimDevice: mocks.claim, releaseDevice: mocks.release, saveHomeForOffline: vi.fn() }));
 vi.mock("@/lib/page-navigation", () => ({ replaceWithLogin: mocks.login, reloadPage: mocks.reload }));
 
 import { beginSignOut, completeSignOut } from "@/lib/device-user";
@@ -57,8 +57,36 @@ describe("DeviceDataGuard", () => {
     store.delete("expenses.deviceUser");
     window.dispatchEvent(new StorageEvent("storage", { key: "expenses.deviceUser", newValue: null }));
     expect(mocks.reload).toHaveBeenCalledTimes(1);
-    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
-    expect(mocks.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it("reloads a page the back button revives after its person has left, even mid sign-out", () => {
+    const revive = () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    render(<DeviceDataGuard />);
+    window.dispatchEvent(new Event("pagehide"));
+    revive();
+    expect(mocks.reload).not.toHaveBeenCalled();
+
+    store.set("expenses.signOutPending", "ana");
+    store.delete("expenses.deviceUser");
+    revive();
+    expect(mocks.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the device when the session has run out but next-auth still calls it signed in", async () => {
+    mocks.session = { data: { user: { id: "ana" }, expired: true }, status: "authenticated" };
+    mocks.state.mockResolvedValue("signed-out");
+    render(<DeviceDataGuard />);
+    await waitFor(() => expect(mocks.release).toHaveBeenCalled());
+    expect(mocks.claim).not.toHaveBeenCalled();
+  });
+
+  it("does not act on an answer about someone who has since been replaced", async () => {
+    let answer: (state: string) => void = () => {};
+    mocks.state.mockReturnValue(new Promise<string>((resolve) => { answer = resolve; }));
+    render(<DeviceDataGuard />);
+    store.set("expenses.deviceUser", "ben");
+    await act(async () => answer("signed-out"));
+    expect(mocks.release).not.toHaveBeenCalled();
   });
 });
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Signing out now removes your saved figures, saved pages and unfinished typing from the device, so the next person to use it cannot find them. If the device is yours alone, turn on "Trust this device" in Settings › Preferences to keep your figures and typing for your next sign-in. Entries still waiting to upload are always kept, under your name
+- If your sign-in runs out, saved figures are removed from a device you have not trusted. Unfinished typing waits for you, and nobody else can see it
 - Signing out without a connection works: the app closes straight away and finishes signing you out when it reconnects
 - Figures shown from the copy on your device, such as when you are offline, now say when they were saved
 - When a bond matures, its principal is no longer added to your account by itself. Home reminds you, and you confirm it from the bond with the date it arrived and the account it went into, the same way you confirm coupons. It used to be credited on the maturity date whether or not the bank had paid, and could be credited twice
