@@ -298,6 +298,24 @@ export function FinanceIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function GoalsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M6 21V4M6 5h12l-2.5 4L18 13H6" />
+    </svg>
+  );
+}
+
+export function PhotoIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="m5 18 5-5 3 3 2.5-2.5L20 17" />
+    </svg>
+  );
+}
+
 export function PinIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...outline} {...props}>

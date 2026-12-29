@@ -7,7 +7,7 @@ import { Fragment } from "react";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { signOutEverywhere } from "@/lib/browser-auth";
 import { Brand } from "@/components/brand";
-import { AddActionIcon, financeNavigation, financeSection, isMainItemActive, mainNavigation } from "./app-navigation";
+import { AddActionIcon, financeNavigation, financeSection, isMainItemActive, sidebarNavigation } from "./app-navigation";
 
 export function SidebarNav() {
   const pathname = usePathname();
@@ -35,7 +35,7 @@ export function SidebarNav() {
       </div>
 
       <nav className="appSidebarNav" aria-label="Pages">
-        {mainNavigation.map((item) => {
+        {sidebarNavigation.map((item) => {
           const Icon = item.icon;
           const active = isMainItemActive(currentPath, item);
           // With Money open, the page inside it is the one marked.

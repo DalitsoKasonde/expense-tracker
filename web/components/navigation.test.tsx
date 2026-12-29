@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BottomNav } from "./bottom-nav";
-import { FinanceTabs } from "./finance-tabs";
+import { SectionTabs } from "./section-tabs";
 import { SidebarNav } from "./sidebar-nav";
 import MorePage from "@/app/(app)/more/page";
 import { SettingsNav } from "./settings-nav";
@@ -46,12 +46,12 @@ describe("Expenses navigation", () => {
 
   it("keeps the money pages out of the sidebar until Money is open", () => {
     mocks.path = "/tasks";
-    render(<><SidebarNav /><FinanceTabs /></>);
+    render(<><SidebarNav /><SectionTabs /></>);
     expect(screen.queryByRole("link", { name: "Activity" })).not.toBeInTheDocument();
   });
 
   it("keeps every money page reachable on a phone", () => {
-    render(<><FinanceTabs /><MorePage /></>);
+    render(<><SectionTabs /><MorePage /></>);
     for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Goals/, /Imports/, /Settings/]) {
       expect(screen.getByRole("link", { name: destination })).toBeInTheDocument();
     }

@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { LoggingGapBanner } from "@/components/logging-gap-banner";
 import { TodayIcon } from "@/components/nav-icons";
 import { DayHero } from "@/components/planning/day-hero";
+import { GoalRow } from "@/components/planning/goal-board";
 import { PlanAlert, PlanSection, PlanSkeleton, Progress } from "@/components/planning/plan-page";
 import { TaskRow, TodayToggle } from "@/components/planning/task-row";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
@@ -25,7 +26,7 @@ export default function TodayPage() {
 
   return (
     <>
-      <DayHero name={session?.user?.name} summary={summary} />
+      <DayHero name={session?.user?.name} summary={summary} photoId={plan?.photoId} />
       <PageShell className="planPage">
         <PlanAlert message={changeError} />
         <div className="todayColumns">
@@ -42,6 +43,13 @@ export default function TodayPage() {
             ) : null}
             {plan && !empty ? <DayTasks plan={plan} change={change} /> : null}
           </div>
+          {plan?.goals?.length ? (
+            <div className="todayGoals">
+              <PlanSection title="What I'm working towards" action={<Link href={"/vision" as Route} className="planLink">All goals</Link>}>
+                <GoalRow goals={plan.goals.slice(0, 5)} />
+              </PlanSection>
+            </div>
+          ) : null}
           <div className="grid grid-cols-1 content-start gap-7">
             {plan?.projects.length ? <ActiveProjects plan={plan} /> : null}
             {plan?.notes.length ? (

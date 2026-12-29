@@ -9,28 +9,37 @@ import type { usePlanChange } from "@/lib/use-planning";
 
 export type Change = ReturnType<typeof usePlanChange>["change"];
 
-/** The circle that finishes a task. It fills at once and empties again if that was not saved. */
-export function TaskCheck({ task, change }: { task: Pick<Task, "id" | "title" | "status" | "updatedAt">; change: Change }) {
+/**
+ * The circle that finishes something. It fills at once and empties again if
+ * that was not saved. `stamp` changes when the server's answer has arrived.
+ */
+export function CheckCircle({ label, done: isDone, stamp, onChange }: { label: string; done: boolean; stamp?: string; onChange: (done: boolean) => Promise<boolean> }) {
   const [asked, setAsked] = useState<boolean | null>(null);
-  useEffect(() => setAsked(null), [task.updatedAt, task.status]);
-  const done = asked ?? task.status === "done";
+  useEffect(() => setAsked(null), [stamp, isDone]);
+  const done = asked ?? isDone;
 
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={done}
-      aria-label={task.title}
+      aria-label={label}
       className="taskCheck"
       disabled={asked !== null}
       onClick={async () => {
         setAsked(!done);
-        const { saved } = await change(`/v1/tasks/${task.id}`, { method: "PATCH", body: { status: done ? "todo" : "done" } });
-        if (!saved) setAsked(null);
+        if (!(await onChange(!done))) setAsked(null);
       }}
     >
       {done ? <CheckIcon aria-hidden="true" /> : null}
     </button>
+  );
+}
+
+export function TaskCheck({ task, change }: { task: Pick<Task, "id" | "title" | "status" | "updatedAt">; change: Change }) {
+  return (
+    <CheckCircle label={task.title} done={task.status === "done"} stamp={task.updatedAt}
+      onChange={async (done) => (await change(`/v1/tasks/${task.id}`, { method: "PATCH", body: { status: done ? "done" : "todo" } })).saved} />
   );
 }
 

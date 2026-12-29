@@ -123,6 +123,20 @@ export async function setCachedData(userId: string, path: string, data: JsonValu
   }
 }
 
+/** Drops one saved response, for something that has been replaced or deleted. */
+export async function deleteCachedData(userId: string, path: string): Promise<void> {
+  try {
+    const db = await initDb();
+    await new Promise<void>((resolve, reject) => {
+      const request = db.transaction("cache", "readwrite").objectStore("cache").delete(cacheKey(userId, path));
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve();
+    });
+  } catch (error) {
+    console.error("IndexedDB deleteCachedData error:", error);
+  }
+}
+
 /**
  * Drops every saved response except these people's.
  *
