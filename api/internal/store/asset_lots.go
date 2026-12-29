@@ -161,16 +161,26 @@ func (s *AssetLotStore) GetHolding(ctx context.Context, userID, assetID string) 
 	if err != nil {
 		return nil, err
 	}
+	return holdingSummary(holding), nil
+}
+
+func holdingSummary(holding AssetHolding) map[string]interface{} {
 	return map[string]interface{}{
 		"quantity":      holding.Quantity,
 		"totalCost":     holding.TotalCost,
 		"avgCostBasis":  holding.AverageCostBasis,
 		"unrealizedPnl": holding.UnrealizedPnL,
 		"currentValue":  holding.CurrentValueMinor,
-	}, nil
+	}
 }
 
 func (s *AssetLotStore) GetAssetHolding(ctx context.Context, userID, assetID string) (AssetHolding, error) {
+	return s.assetHolding(ctx, userID, assetID, func(currency string) (map[string]HoldingHistory, error) {
+		return LoadHoldingHistories(ctx, s.db, userID, currency, assetID)
+	})
+}
+
+func (s *AssetLotStore) assetHolding(ctx context.Context, userID, assetID string, load func(currency string) (map[string]HoldingHistory, error)) (AssetHolding, error) {
 	var holding AssetHolding
 	holding.AssetID = assetID
 
@@ -193,10 +203,12 @@ func (s *AssetLotStore) GetAssetHolding(ctx context.Context, userID, assetID str
 	if err := s.db.QueryRow(ctx, `select currency from assets where id = $1 and user_id = $2`, assetID, userID).Scan(&currency); err != nil {
 		return holding, normalizeWriteError(err)
 	}
-	histories, err := LoadHoldingHistories(ctx, s.db, userID, currency, assetID)
+	histories, err := load(currency)
 	if err != nil {
 		return holding, err
 	}
+	// Everything recorded, even for a day still to come, because the quantity and
+	// cost beside it are of everything recorded too.
 	holding.CurrentValueMinor = histories[assetID].ValueOn("9999-12-31")
 
 	holding.UnrealizedPnL = holding.CurrentValueMinor - holding.TotalCost
@@ -220,6 +232,18 @@ func (s *AssetLotStore) ListAllHoldings(ctx context.Context, userID string) ([]m
 	}
 	defer rows.Close()
 
+	// Read once for each currency, not once for each investment.
+	loaded := map[string]map[string]HoldingHistory{}
+	load := func(currency string) (map[string]HoldingHistory, error) {
+		if histories, ok := loaded[currency]; ok {
+			return histories, nil
+		}
+		histories, err := LoadHoldingHistories(ctx, s.db, userID, currency, "")
+		if err == nil {
+			loaded[currency] = histories
+		}
+		return histories, err
+	}
 	holdings := make([]map[string]interface{}, 0)
 	for rows.Next() {
 		var assetID string
@@ -227,11 +251,12 @@ func (s *AssetLotStore) ListAllHoldings(ctx context.Context, userID string) ([]m
 			return nil, err
 		}
 
-		holding, err := s.GetHolding(ctx, userID, assetID)
+		detail, err := s.assetHolding(ctx, userID, assetID, load)
 		if err != nil {
 			continue
 		}
 
+		holding := holdingSummary(detail)
 		holding["assetId"] = assetID
 		holdings = append(holdings, holding)
 	}

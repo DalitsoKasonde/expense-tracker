@@ -155,3 +155,166 @@ func TestReportsCountBondsFromTheDayTheyAreBoughtUntilRepaid(t *testing.T) {
 	}
 	check("repaid")
 }
+
+func (l *ledger) homeAndHolding(asset string) (store.UnifiedDashboard, store.AssetHolding) {
+	l.t.Helper()
+	var home store.UnifiedDashboard
+	var holding store.AssetHolding
+	for path, into := range map[string]any{"/v1/dashboard/unified?currency=ZMW": &home, "/v1/assets/" + asset + "/holding": &holding} {
+		response := l.send("GET", path, "", nil)
+		if err := json.Unmarshal(response.Body.Bytes(), into); err != nil {
+			l.t.Fatalf("%s: %v: %s", path, err, response.Body)
+		}
+	}
+	return home, holding
+}
+
+// "Get market price" multiplies by the shares held now, but dates the figure with
+// the market's last day.
+func TestAMarketPriceDatedYesterdayCountsTodaysTradesOnce(t *testing.T) {
+	today := dashboardAsOf(time.Now())
+	yesterday := today.AddDate(0, 0, -1).Format("2006-01-02")
+	for name, test := range map[string]struct {
+		buy, sell     int
+		shares, worth int64
+	}{
+		"bought today": {100, 0, 200, 30_000},
+		"sold today":   {0, 50, 50, 7_500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLedger(t)
+			wallet, stock := l.account("Airtel", "cash", 100_000), l.emptyAsset(context.Background(), "Zanaco", "ZMW")
+			buy := func(day string, quantity int) {
+				l.id(l.send("POST", "/v1/transactions", "", map[string]any{
+					"transactionDate": day, "entryKind": "investment_buy", "amount": quantity * 150, "currency": "ZMW",
+					"accountId": wallet, "assetId": stock, "quantity": quantity, "unitPrice": 150,
+				}), http.StatusCreated)
+			}
+			price := func(shares int64) {
+				if response := l.send("POST", "/v1/assets/"+stock+"/valuations", "", map[string]any{
+					"valuationDate": yesterday, "currentValueMinor": shares * 150, "currency": "ZMW", "source": "mansa_market",
+				}); response.Code >= 300 {
+					t.Fatalf("valuation: %d %s", response.Code, response.Body)
+				}
+			}
+			buy("2025-03-10", 100)
+			price(100)
+			if test.buy > 0 {
+				buy(today.Format("2006-01-02"), test.buy)
+			}
+			if test.sell > 0 {
+				l.send("POST", "/v1/assets/"+stock+"/sell", "", map[string]any{
+					"cashAccountId": wallet, "quantity": test.sell, "unitPriceMinor": 150, "currency": "ZMW", "executionDate": today.Format("2006-01-02"),
+				})
+			}
+			// Fetched again, it replaces the first and covers the trade too.
+			price(test.shares)
+			home, holding := l.homeAndHolding(stock)
+			if home.NetWorth != 100_000 || home.InvestmentValue != test.worth || holding.CurrentValueMinor != test.worth {
+				t.Errorf("net worth %d, investments %d, holding %d; want 100000 and %d", home.NetWorth, home.InvestmentValue, holding.CurrentValueMinor, test.worth)
+			}
+			l.netWorths(context.Background())
+		})
+	}
+}
+
+func TestATradeDatedAheadIsNotShownAsALoss(t *testing.T) {
+	l := newLedger(t)
+	wallet, stock := l.account("Airtel", "cash", 100_000), l.emptyAsset(context.Background(), "Zanaco", "ZMW")
+	l.id(l.send("POST", "/v1/transactions", "", map[string]any{
+		"transactionDate": dashboardAsOf(time.Now()).AddDate(0, 0, 2).Format("2006-01-02"), "entryKind": "investment_buy", "amount": 10_000,
+		"currency": "ZMW", "accountId": wallet, "assetId": stock, "quantity": 100, "unitPrice": 100,
+	}), http.StatusCreated)
+	home, holding := l.homeAndHolding(stock)
+	if len(home.Assets) != 1 || home.Assets[0].InvestedAmountMinor != 0 || home.Assets[0].CurrentValueMinor != 0 || home.NetWorth != 100_000 {
+		t.Errorf("Home counts it already: %+v, net worth %d", home.Assets, home.NetWorth)
+	}
+	if holding.UnrealizedPnL != 0 {
+		t.Errorf("its page shows a gain of %d", holding.UnrealizedPnL)
+	}
+}
+
+func TestAnotherPersonsInvestmentIsNotFound(t *testing.T) {
+	mine, theirs := newLedger(t), newLedger(t)
+	stock := theirs.emptyAsset(context.Background(), "Zanaco", "ZMW")
+	if response := mine.send("GET", "/v1/assets/"+stock+"/holding", "", nil); response.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404: %s", response.Code, response.Body)
+	}
+}
+
+func TestBondHistoryFollowsItsPurchasesAndPayment(t *testing.T) {
+	ctx := context.Background()
+	const purchase = `
+		insert into transactions (user_id, asset_id, entry_kind, amount, fees, currency, quantity, unit_price, transaction_date, deleted_at, source)
+		values ($1, $2, 'investment_buy', 12100, 100, 'ZMW', 1, 12000, $3::text::date, case when $4 then now() end, 'historical_backfill') returning id`
+	// Net worth from the bond at the end of a month.
+	check := func(l *ledger, want map[string]int64) {
+		l.t.Helper()
+		server := &Server{db: l.db, loans: store.NewLoanStore(l.db)}
+		for month, worth := range want {
+			at, _ := time.Parse("2006-01", month)
+			months, _, err := server.monthlyInsights(ctx, l.userID, "ZMW", at.Year())
+			if err != nil {
+				l.t.Fatal(err)
+			}
+			if got := months[int(at.Month())-1].NetWorth; got != worth {
+				l.t.Errorf("%s = %d, want %d", month, got, worth)
+			}
+		}
+	}
+	exec := func(l *ledger, query string, args ...any) {
+		l.t.Helper()
+		if _, err := l.db.Exec(ctx, query, args...); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+
+	t.Run("bought in two parts, one with a lot", func(t *testing.T) {
+		l := newLedger(t)
+		bond := l.maturedBond(ctx, "Two parts", "")
+		exec(l, `update bond_positions set principal_minor = 24000 where asset_id = $1`, bond)
+		var first string
+		if err := l.db.QueryRow(ctx, purchase, l.userID, bond, "2018-02-10", false).Scan(&first); err != nil {
+			t.Fatal(err)
+		}
+		exec(l, purchase, l.userID, bond, "2018-04-10", false)
+		exec(l, `
+			insert into asset_lots (user_id, asset_id, transaction_id, quantity, remaining_quantity, unit_cost, unit_price, fees, total_cost, acquired_at, acquisition_date)
+			values ($1, $2, $3, 1, 1, 12000, 12000, 100, 12100, '2018-02-10', '2018-02-10')`, l.userID, bond, first)
+		// Fees are spent, not part of what the bond is worth.
+		check(l, map[string]int64{"2017-12": 0, "2018-01": 0, "2018-02": 12_000, "2018-03": 12_000, "2018-04": 24_000})
+	})
+	t.Run("no purchase entry, or only a deleted one", func(t *testing.T) {
+		l := newLedger(t)
+		bond := l.maturedBond(ctx, "Old bond", "")
+		exec(l, purchase, l.userID, bond, "2018-06-10", true)
+		check(l, map[string]int64{"2017-12": 0, "2018-01": 12_000, "2018-06": 12_000})
+	})
+	t.Run("repaid late, or on a date nobody recorded", func(t *testing.T) {
+		l := newLedger(t)
+		bond := l.maturedBond(ctx, "Late", "")
+		exec(l, `update bond_cashflows set status = 'posted', payment_date = '2020-03-05' where asset_id = $1 and event_type = 'principal_redemption'`, bond)
+		check(l, map[string]int64{"2020-02": 12_000, "2020-03": 0})
+		exec(l, `update bond_cashflows set payment_date = null where asset_id = $1`, bond)
+		check(l, map[string]int64{"2019-12": 12_000, "2020-01": 0})
+	})
+}
+
+func TestAClosedAccountCountsUntilTheDayItClosedInZambia(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Old wallet", "cash", 7_000)
+	last := dashboardAsOf(time.Now()).Year() - 1
+	for closed, want := range map[time.Time]int64{
+		time.Date(last, time.June, 30, 21, 30, 0, 0, time.UTC): 0,     // 23:30 on 30 June in Zambia
+		time.Date(last, time.June, 30, 22, 30, 0, 0, time.UTC): 7_000, // already 1 July there
+	} {
+		if _, err := l.db.Exec(ctx, `update accounts set archived_at = $2 where id = $1`, account, closed); err != nil {
+			t.Fatal(err)
+		}
+		worth := l.netWorths(ctx)
+		if worth[4] != 7_000 || worth[5] != want || worth[6] != 0 {
+			t.Errorf("closed %s: May %d, June %d, July %d; want 7000, %d, 0", closed, worth[4], worth[5], worth[6], want)
+		}
+	}
+}

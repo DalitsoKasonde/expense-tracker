@@ -273,7 +273,13 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 			return UnifiedDashboard{}, err
 		}
 
-		item.CurrentValueMinor = histories[item.AssetID].ValueOn(dashboard.AsOfDate)
+		history := histories[item.AssetID]
+		item.CurrentValueMinor = history.ValueOn(dashboard.AsOfDate)
+		if item.AssetClass != "bond" {
+			// Of the same day as the value, or a trade dated ahead reads as a loss.
+			item.InvestedAmountMinor = history.CostOn(dashboard.AsOfDate)
+			item.HasPosition = item.HasPosition || item.InvestedAmountMinor > 0
+		}
 		dashboard.Assets = append(dashboard.Assets, item)
 		dashboard.InvestmentValue += item.CurrentValueMinor
 	}
