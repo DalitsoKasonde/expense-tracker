@@ -17,6 +17,7 @@ import {
 import { ConfirmRedemptionDialog } from "@/components/investments/confirm-redemption-dialog";
 import { StockHeaderActions, StockManageBar, StockSummary } from "@/components/investments/stock-overview";
 import { useApiCall } from "@/lib/client-api";
+import { useEntriesChanged } from "@/lib/entries-bus";
 import { useAssetDashboard } from "@/lib/use-asset-dashboard";
 import {
   formatPurchaseDate,
@@ -178,6 +179,8 @@ export default function AssetDetailPage() {
   const [valuationForm, setValuationForm] = useState({
     currentValue: "",
     valuationDate: today(),
+    // Whether the person picked that date, rather than it coming with a quote.
+    dateChosen: false,
   });
   const [confirmingCashflowId, setConfirmingCashflowId] = useState("");
   const [redemption, setRedemption] = useState<BondCashflowProjection | null>(null);
@@ -319,6 +322,14 @@ export default function AssetDetailPage() {
     setHolding(result);
   }
 
+  // A price is multiplied by the shares held, so a purchase added from the menu
+  // has to be counted before the next one is fetched.
+  useEntriesChanged(() => {
+    void refreshHolding().catch(() => undefined);
+    void refreshDividends().catch(() => undefined);
+    reload();
+  });
+
   async function refreshDividends() {
     const result = await apiCallRef.current<AssetTransaction[]>("/v1/transactions?limit=1000");
     setDividends(
@@ -401,6 +412,7 @@ export default function AssetDetailPage() {
         ...current,
         currentValue: (estimatedValueMinor / 100).toFixed(2),
         valuationDate: quote.marketDate || current.valuationDate,
+        dateChosen: false,
       }));
     } catch (error) {
       setMarketQuoteError(
@@ -603,7 +615,6 @@ export default function AssetDetailPage() {
       setValuationForm((current) => ({
         ...current,
         currentValue: (Math.round(quote.priceMinor * holding.quantity) / 100).toFixed(2),
-        valuationDate: quote.marketDate || current.valuationDate,
       }));
       await refreshHolding();
       reload();
@@ -633,7 +644,9 @@ export default function AssetDetailPage() {
       await apiCallRef.current(`/v1/assets/${assetId}/valuations`, {
         method: "POST",
         body: {
-          valuationDate: valuationForm.valuationDate,
+          // The market's date belongs to its own price. A figure typed instead is
+          // for what is held today, unless the person said otherwise.
+          valuationDate: usesMarketQuote || valuationForm.dateChosen ? valuationForm.valuationDate : today(),
           currentValueMinor: toMinor(valuationForm.currentValue),
           currency: asset?.currency ?? "ZMW",
           source: usesMarketQuote ? "mansa_market" : "manual",
@@ -1347,7 +1360,11 @@ export default function AssetDetailPage() {
                 step="0.01"
                 value={valuationForm.currentValue}
                 onChange={(event) =>
-                  setValuationForm((current) => ({ ...current, currentValue: event.target.value }))
+                  setValuationForm((current) => ({
+                    ...current,
+                    currentValue: event.target.value,
+                    valuationDate: current.dateChosen ? current.valuationDate : today(),
+                  }))
                 }
                 required
               />
@@ -1359,7 +1376,7 @@ export default function AssetDetailPage() {
                 type="date"
                 value={valuationForm.valuationDate}
                 onChange={(event) =>
-                  setValuationForm((current) => ({ ...current, valuationDate: event.target.value }))
+                  setValuationForm((current) => ({ ...current, valuationDate: event.target.value, dateChosen: true }))
                 }
                 required
               />

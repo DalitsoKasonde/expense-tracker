@@ -106,40 +106,70 @@ func (h HoldingHistory) ValueOn(day string) int64 {
 	if valued == nil {
 		return h.costOf(held, nil)
 	}
-	knew := valued.knew
-	if !slices.ContainsFunc(h.lots, func(lot heldLot) bool { return knew(lot.moment) }) {
-		// Valued first, with its purchases filled in afterwards: the figure was for
-		// what was held on the day, whenever that came to be recorded.
-		knew = func(m moment) bool { return !m.after(valued.moment) }
+	knew, knewSale := valued.knew, valued.knew
+	covered := h.quantityOf(knew, knewSale)
+	if covered <= quantityDust {
+		// Valued with nothing recorded as held, so its purchases may have been filled
+		// in afterwards: the figure was for what was held on the day, whenever that
+		// came to be recorded.
+		knew = func(m moment) bool { return m.day <= valued.day }
+		knewSale = func(m moment) bool { return !m.after(valued.moment) }
+		covered = h.quantityOf(knew, knewSale)
 	}
-	var covered, kept float64
-	var anyKnown bool
+	value := h.costOf(held, func(lot heldLot) bool { return !knew(lot.moment) })
+	if covered <= quantityDust {
+		// Its purchase was never recorded at all.
+		return value + valued.amountMinor
+	}
+	var kept float64
 	for index, lot := range h.lots {
 		if knew(lot.moment) {
-			anyKnown = true
-			covered += lot.quantity
 			kept += held[index]
 		}
 	}
-	for _, sale := range h.sales {
-		if knew(sale.moment) {
-			covered -= sale.quantity
-		}
-	}
-	value := h.costOf(held, func(lot heldLot) bool { return !knew(lot.moment) })
-	switch {
-	case !anyKnown:
-		// Something valued without its purchase ever being recorded.
-		value += valued.amountMinor
-	case covered > 0:
-		value += int64(math.Round(float64(valued.amountMinor) * kept / covered))
-	}
-	return value
+	return value + int64(math.Round(float64(valued.amountMinor)*kept/covered))
 }
 
-// CostOn is what was paid for the part still held at the end of a day.
+// quantityDust is less than any real holding, and more than adding up fractions
+// of shares can leave behind.
+const quantityDust = 1e-9
+
+func (h HoldingHistory) quantityOf(lots, sales func(moment) bool) float64 {
+	var total float64
+	for _, lot := range h.lots {
+		if lots(lot.moment) {
+			total += lot.quantity
+		}
+	}
+	for _, sale := range h.sales {
+		if sales(sale.moment) {
+			total -= sale.quantity
+		}
+	}
+	return total
+}
+
+// CostOn is what was paid for the part still held at the end of a day. For a bond
+// that is its principal, repaid or not.
 func (h HoldingHistory) CostOn(day string) int64 {
+	if h.AssetClass == "bond" {
+		return h.principalOn(endOf(day))
+	}
 	return h.costOf(h.heldAt(endOf(day)), nil)
+}
+
+func (h HoldingHistory) principalOn(now moment) int64 {
+	value := h.principalMinor
+	for _, purchase := range h.bondPurchases {
+		if purchase.after(now) {
+			value -= purchase.amountMinor
+		}
+	}
+	// Older bonds have no purchase entry; those count from their issue date.
+	if h.issuedOn > now.day {
+		value -= h.unexplainedPrincipal()
+	}
+	return max(value, 0)
 }
 
 func (h HoldingHistory) bondValueOn(now moment, valued *valuation) int64 {
@@ -147,17 +177,7 @@ func (h HoldingHistory) bondValueOn(now moment, valued *valuation) int64 {
 		return 0
 	}
 	if valued == nil {
-		value := h.principalMinor
-		for _, purchase := range h.bondPurchases {
-			if purchase.after(now) {
-				value -= purchase.amountMinor
-			}
-		}
-		// Older bonds have no purchase entry; those count from their issue date.
-		if h.issuedOn > now.day {
-			value -= h.unexplainedPrincipal()
-		}
-		return max(value, 0)
+		return h.principalOn(now)
 	}
 	value := valued.amountMinor
 	for _, purchase := range h.bondPurchases {
@@ -183,17 +203,28 @@ func (h HoldingHistory) heldAt(at moment) []float64 {
 	for index, lot := range h.lots {
 		held[index] = lot.remaining
 	}
-	var sold float64
-	for _, sale := range h.sales {
-		if sale.after(at) {
-			sold += sale.quantity
+	if used, ok := h.lotsUsed(); ok {
+		for sale, lots := range used {
+			if h.sales[sale].after(at) {
+				for index, quantity := range lots {
+					held[index] += quantity
+				}
+			}
 		}
-	}
-	// Sales use the oldest lots first, so the newest are the last ones they used.
-	for index := len(h.lots) - 1; index >= 0 && sold > 0; index-- {
-		returned := math.Min(sold, h.lots[index].quantity-held[index])
-		held[index] += returned
-		sold -= returned
+	} else {
+		// The record does not add up, so which lots a sale used is not known. The
+		// newest are the likeliest to have been used last.
+		var sold float64
+		for _, sale := range h.sales {
+			if sale.after(at) {
+				sold += sale.quantity
+			}
+		}
+		for index := len(h.lots) - 1; index >= 0 && sold > 0; index-- {
+			returned := math.Min(sold, h.lots[index].quantity-held[index])
+			held[index] += returned
+			sold -= returned
+		}
 	}
 	for index, lot := range h.lots {
 		if lot.after(at) {
@@ -201,6 +232,45 @@ func (h HoldingHistory) heldAt(at moment) []float64 {
 		}
 	}
 	return held
+}
+
+// lotsUsed works out how much each sale took from each lot, by going through them
+// as they were recorded: a sale uses the oldest of the lots known by then, so one
+// entered later for an earlier day was not used by it. It reports false if that
+// does not end at what the lots say remains.
+func (h HoldingHistory) lotsUsed() ([]map[int]float64, bool) {
+	order := make([]int, len(h.sales))
+	for index := range order {
+		order[index] = index
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return h.sales[a].recorded.Compare(h.sales[b].recorded) })
+	left := make([]float64, len(h.lots))
+	for index, lot := range h.lots {
+		left[index] = lot.quantity
+	}
+	used := make([]map[int]float64, len(h.sales))
+	for _, sale := range order {
+		used[sale] = map[int]float64{}
+		wanted := h.sales[sale].quantity
+		for index, lot := range h.lots {
+			if wanted <= 0 {
+				break
+			}
+			if left[index] <= 0 || lot.recorded.After(h.sales[sale].recorded) {
+				continue
+			}
+			taken := math.Min(wanted, left[index])
+			used[sale][index] = taken
+			left[index] -= taken
+			wanted -= taken
+		}
+	}
+	for index, lot := range h.lots {
+		if math.Abs(left[index]-lot.remaining) > 1e-6 {
+			return nil, false
+		}
+	}
+	return used, true
 }
 
 func (h HoldingHistory) costOf(held []float64, include func(heldLot) bool) int64 {
@@ -225,7 +295,12 @@ func LoadHoldingHistories(ctx context.Context, db *pgxpool.Pool, userID, currenc
 		_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) { return struct{}{}, scan(row) })
 		return err
 	}
-	const wanted = ` a.user_id = $1 and a.currency = $2 and ($3 = '' or a.id::text = $3) `
+	// Written out for each case: one condition covering both hides the id from the
+	// planner, which then reads every lot again for each investment.
+	wanted := ` a.user_id = $1 and a.currency = $2 and $3::text = '' `
+	if assetID != "" {
+		wanted = ` a.user_id = $1 and a.currency = $2 and a.id = $3::uuid `
+	}
 
 	if err := collect(`
 		select a.id::text, a.asset_class, coalesce(bp.principal_minor, 0), coalesce(bp.issue_date::text, ''),

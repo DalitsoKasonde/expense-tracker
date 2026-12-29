@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notifyEntriesChanged } from "@/lib/entries-bus";
 import AssetDetailPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -261,6 +262,47 @@ describe("AssetDetailPage", () => {
     });
     expect(screen.getByText(/ZMW 12\.50 per share · LuSE close .*, \+2\.0% on the day/)).toBeInTheDocument();
     expect(mocks.reload).toHaveBeenCalled();
+  });
+
+  it("dates a value typed over the market price today, and counts shares added meanwhile", async () => {
+    let quantity = 10;
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path === "/v1/assets/asset-1/holding") {
+        return Promise.resolve({ quantity, totalCost: 10_000, avgCostBasis: 1_000, unrealizedPnl: 0, currentValueMinor: 11_000, lots: [] });
+      }
+      if (path === "/v1/market-data/luse") return Promise.resolve({ stocks: [], updatedAt: "", sourceName: "", sourceUrl: "" });
+      if (path === "/v1/market-data/luse/ZNCO") {
+        return Promise.resolve({
+          ticker: "ZNCO", name: "Zanaco", priceMinor: 1_250, changeMinor: 25, changePercent: 2.04, currency: "ZMW",
+          quotedAt: "2026-09-04T15:00:00Z", marketDate: "2026-09-04", sourceName: "Mansa Markets",
+          sourceUrl: "https://mansaapi.com", refreshInterval: "daily",
+        });
+      }
+      return Promise.resolve([]);
+    });
+    const saved = () => mocks.apiCall.mock.calls.filter(([path]) => path === "/v1/assets/asset-1/valuations").map(([, options]) => options.body);
+    render(<AssetDetailPage />);
+    const button = await screen.findByRole("button", { name: "Get market price" });
+    await waitFor(() => expect(button).toBeEnabled());
+
+    quantity = 20;
+    act(() => notifyEntriesChanged());
+    await waitFor(() => expect(mocks.apiCall.mock.calls.filter(([path]) => path === "/v1/assets/asset-1/holding")).toHaveLength(2));
+    await act(async () => undefined);
+    fireEvent.click(button);
+    await screen.findByText(/Valued at the .* LuSE close/);
+    expect(saved()[0]).toMatchObject({ valuationDate: "2026-09-04", currentValueMinor: 25_000 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Update value" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Get market price" }));
+    await waitFor(() => expect(screen.getByLabelText("Value on")).toHaveValue("2026-09-04"));
+    fireEvent.change(screen.getByLabelText("Current value (ZMW)"), { target: { value: "260" } });
+    expect(screen.getByLabelText("Value on")).not.toHaveValue("2026-09-04");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update value" }));
+    await waitFor(() => expect(saved()).toHaveLength(2));
+    expect(saved()[1]).toMatchObject({ currentValueMinor: 26_000, source: "manual" });
+    expect(saved()[1].valuationDate > "2026-09-04").toBe(true);
   });
 
   it("links from a stock to the add form with that stock preselected", async () => {

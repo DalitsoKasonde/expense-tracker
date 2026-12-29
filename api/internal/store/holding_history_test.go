@@ -1,6 +1,9 @@
 package store
 
 import (
+	"cmp"
+	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 )
@@ -79,6 +82,30 @@ func TestAValuationCoversWhatItKnewAbout(t *testing.T) {
 			lots:       []heldLot{{recordedOn("2026-04-01", "2026-04-01"), 100, 100, 10_000}},
 			valuations: manual,
 		}, "2026-04-02", 25_000},
+		"valued again after everything was sold": {HoldingHistory{
+			lots:       []heldLot{{on("2026-01-10"), 100, 0, 10_000}},
+			sales:      []datedQuantity{{on("2026-02-10"), 100}},
+			valuations: manual,
+		}, "2026-03-09", 15_000},
+		"and then the new purchase filled in": {HoldingHistory{
+			lots:       []heldLot{{on("2026-01-10"), 100, 0, 10_000}, {recordedOn("2026-03-01", "2026-04-01"), 100, 100, 12_000}},
+			sales:      []datedQuantity{{on("2026-02-10"), 100}},
+			valuations: manual,
+		}, "2026-04-02", 15_000},
+		"its purchase filled in for the same day": {HoldingHistory{
+			lots:       []heldLot{{recordedOn("2026-03-06", "2026-04-01"), 100, 100, 10_000}},
+			valuations: manual,
+		}, "2026-04-02", 15_000},
+		"two valuations for one day, the later counts": {HoldingHistory{
+			lots: []heldLot{first},
+			valuations: []valuation{
+				{datedAmount{recordedOn("2026-03-06", "2026-03-07"), 14_000}, true}, byHand(recordedOn("2026-03-06", "2026-03-09"), 15_000),
+			},
+		}, "2026-03-09", 15_000},
+		"a valued bond, before it was added to": {HoldingHistory{
+			AssetClass: "bond", principalMinor: 15_000, valuations: manual,
+			bondPurchases: []datedAmount{{on("2026-01-10"), 10_000}, {on("2026-05-10"), 5_000}},
+		}, "2026-04-02", 15_000},
 		"sales use the oldest shares first": {HoldingHistory{
 			lots:  []heldLot{{on("2026-01-10"), 10, 0, 100}, {on("2026-02-10"), 10, 5, 900}},
 			sales: []datedQuantity{{on("2026-03-10"), 5}, {on("2026-04-10"), 10}},
@@ -86,6 +113,58 @@ func TestAValuationCoversWhatItKnewAbout(t *testing.T) {
 	} {
 		if got := test.holding.ValueOn(test.day); got != test.want {
 			t.Errorf("%s: %d, want %d", name, got, test.want)
+		}
+	}
+}
+
+// Whatever was entered late or out of order, selling more now is about now.
+func TestALaterSaleNeverChangesAnEarlierDay(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	day := func(n int) string { return start.AddDate(0, 0, n).Format(time.DateOnly) }
+	for round := range 3_000 {
+		h := HoldingHistory{AssetClass: "stock"}
+		held := 0.0
+		// Takes from the oldest lot first, as recording a sale does.
+		sell := func(at moment, quantity float64) {
+			h.sales = append(h.sales, datedQuantity{at, quantity})
+			held -= quantity
+			for index := range h.lots {
+				taken := min(quantity, h.lots[index].remaining)
+				h.lots[index].remaining -= taken
+				quantity -= taken
+			}
+		}
+		for entered := 10; entered < 40; entered += 1 + random.IntN(5) {
+			at := moment{day: day(entered - random.IntN(10)), recorded: start.AddDate(0, 0, entered)}
+			switch amount := float64(1 + random.IntN(20)); {
+			case random.IntN(4) == 0:
+				h.valuations = append(h.valuations, valuation{datedAmount{at, int64(amount * 1_000)}, random.IntN(2) == 0})
+			case held >= amount && random.IntN(2) == 0:
+				sell(at, amount)
+			default:
+				h.lots = append(h.lots, heldLot{at, amount, amount, int64(amount * 100)})
+				slices.SortStableFunc(h.lots, func(a, b heldLot) int {
+					return cmp.Or(cmp.Compare(a.day, b.day), a.recorded.Compare(b.recorded))
+				})
+				held += amount
+			}
+		}
+		if held == 0 {
+			continue
+		}
+		slices.SortStableFunc(h.valuations, func(a, b valuation) int {
+			return cmp.Or(cmp.Compare(a.day, b.day), a.recorded.Compare(b.recorded))
+		})
+		var before []int64
+		for n := range 45 {
+			before = append(before, h.ValueOn(day(n)))
+		}
+		sell(moment{day: day(45), recorded: start.AddDate(0, 0, 45)}, float64(1+random.IntN(int(held))))
+		for n, want := range before {
+			if got := h.ValueOn(day(n)); got != want {
+				t.Fatalf("round %d: %s was %d and is now %d", round, day(n), want, got)
+			}
 		}
 	}
 }

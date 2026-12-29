@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,6 +232,27 @@ func TestATradeDatedAheadIsNotShownAsALoss(t *testing.T) {
 	}
 	if holding.UnrealizedPnL != 0 {
 		t.Errorf("its page shows a gain of %d", holding.UnrealizedPnL)
+	}
+}
+
+func TestABondDatedAheadIsNotShownAsALoss(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	bond := l.maturedBond(ctx, "Next week", "")
+	if _, err := l.db.Exec(ctx, `
+		update bond_positions set issue_date = current_date + 10, maturity_date = current_date + 400, reinvestment_cutoff_date = current_date + 400 where asset_id = $1
+	`, bond); err != nil {
+		t.Fatal(err)
+	}
+	home, holding := l.homeAndHolding(bond)
+	if home.Assets[0].InvestedAmountMinor != 0 || home.Assets[0].CurrentValueMinor != 0 {
+		t.Errorf("Home counts it already: %+v", home.Assets[0])
+	}
+	if holding.CurrentValueMinor != 12_000 || holding.UnrealizedPnL != 0 {
+		t.Errorf("its page shows %d with a gain of %d", holding.CurrentValueMinor, holding.UnrealizedPnL)
+	}
+	if _, capitals := l.homeAndHolding(strings.ToUpper(bond)); capitals.CurrentValueMinor != 12_000 {
+		t.Errorf("the same id in capitals is worth %d", capitals.CurrentValueMinor)
 	}
 }
 

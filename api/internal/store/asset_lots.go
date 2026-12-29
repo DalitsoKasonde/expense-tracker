@@ -200,7 +200,7 @@ func (s *AssetLotStore) assetHolding(ctx context.Context, userID, assetID string
 	}
 
 	var currency string
-	if err := s.db.QueryRow(ctx, `select currency from assets where id = $1 and user_id = $2`, assetID, userID).Scan(&currency); err != nil {
+	if err := s.db.QueryRow(ctx, `select id::text, currency from assets where id = $1 and user_id = $2`, assetID, userID).Scan(&assetID, &currency); err != nil {
 		return holding, normalizeWriteError(err)
 	}
 	histories, err := load(currency)
@@ -211,7 +211,8 @@ func (s *AssetLotStore) assetHolding(ctx context.Context, userID, assetID string
 	// cost beside it are of everything recorded too.
 	holding.CurrentValueMinor = histories[assetID].ValueOn("9999-12-31")
 
-	holding.UnrealizedPnL = holding.CurrentValueMinor - holding.TotalCost
+	// A bond has no lots, so its cost comes from the same history as its value.
+	holding.UnrealizedPnL = holding.CurrentValueMinor - histories[assetID].CostOn("9999-12-31")
 	lots, err := s.ListByAsset(ctx, userID, assetID)
 	if err != nil {
 		return holding, err
