@@ -1145,7 +1145,7 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		err = store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, existing.Currency, []string{req.AccountID, stringOrEmpty(req.DestinationAccountID)}, leaving)
 	}
 	if err == nil {
-		err = store.CheckEntryNotMoved(r.Context(), dbTx, existing)
+		err = store.CheckEntryNotMoved(r.Context(), dbTx, existing, leaving)
 	}
 	if err != nil {
 		writeEntryAccountError(w, r, "transactions.update.lock_accounts", "failed to update transaction", err)
