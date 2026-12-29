@@ -127,6 +127,10 @@ func (s *Server) closeSavingsGroupCycle(w http.ResponseWriter, r *http.Request) 
 	req.Currency = currency
 
 	result, err := s.savingsGroups.CloseCycle(r.Context(), claims.UserID, req)
+	if errors.Is(err, store.ErrEntryAccountClosed) {
+		writeSettingsError(w, err, "failed to record the share-out")
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

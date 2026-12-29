@@ -30,9 +30,38 @@ describe("savings group settings", () => {
       loanRepaymentsMinor: 0,
       pendingLoanMinor: 0,
       currentBalance: 0,
+      currency: "ZMW",
       ...overrides,
     };
   }
+
+  it("shares out a group in its own currency, and shows why if it cannot", async () => {
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path === "/v1/savings-groups") return Promise.resolve([group({ currency: "USD", contributedMinor: 25_000, currentBalance: 25_000 })]);
+      if (path === "/v1/accounts") {
+        return Promise.resolve([
+          { id: "kwacha", name: "Airtel", accountType: "mobile_money", accountClass: "asset", currency: "ZMW" },
+          { id: "dollars", name: "Dollars", accountType: "bank", accountClass: "asset", currency: "USD" },
+        ]);
+      }
+      return Promise.reject(new Error("this cycle has already been shared out"));
+    });
+    render(<SavingsGroupsSettingsPage />);
+    const open = await screen.findByRole("button", { name: /share-out/i });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("option", { name: /Airtel/ })).toBeNull();
+    expect(within(dialog).getByText(/Saved this cycle: (\$|USD|US\$)/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Net payout"), { target: { value: "260" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record share-out" }));
+
+    expect(await within(dialog).findByText("this cycle has already been shared out")).toBeInTheDocument();
+    expect(mocks.apiCall).toHaveBeenCalledWith("/v1/savings-groups/group-1/shareout", {
+      method: "POST",
+      body: expect.objectContaining({ cashAccountId: "dollars", payoutMinor: 26_000, currency: "USD" }),
+    });
+  });
 
   it("deletes a group that has no savings recorded", async () => {
     mocks.apiCall.mockImplementation((path: string) => {

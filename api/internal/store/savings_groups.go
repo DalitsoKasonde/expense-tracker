@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -266,17 +267,33 @@ func (s *SavingsGroupStore) CloseCycle(ctx context.Context, userID string, input
 	if err != nil {
 		return SavingsGroupCloseResult{}, err
 	}
-	contributed, err := s.contributedSince(ctx, userID, group.AccountID, group.CycleStart)
-	if err != nil {
-		return SavingsGroupCloseResult{}, err
+	if strings.TrimSpace(input.CashAccountID) == "" {
+		return SavingsGroupCloseResult{}, invalid("choose the account the share-out was paid into")
 	}
-	resultMinor := input.PayoutMinor - contributed
 
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return SavingsGroupCloseResult{}, err
 	}
 	defer tx.Rollback(ctx)
+	// Sent twice, the second waits here and then finds the cycle already closed.
+	var stillOpen bool
+	if err := tx.QueryRow(ctx, `
+		select cycle_start = $3::date from savings_groups where id = $1 and user_id = $2 for update
+	`, group.ID, userID, group.CycleStart).Scan(&stillOpen); err != nil {
+		return SavingsGroupCloseResult{}, normalizeWriteError(err)
+	}
+	if !stillOpen {
+		return SavingsGroupCloseResult{}, invalid("this cycle has already been shared out")
+	}
+	if err := LockEntryAccounts(ctx, tx, userID, input.Currency, []string{input.CashAccountID, group.AccountID}, nil); err != nil {
+		return SavingsGroupCloseResult{}, err
+	}
+	contributed, err := contributedSince(ctx, tx, userID, group.AccountID, group.CycleStart)
+	if err != nil {
+		return SavingsGroupCloseResult{}, err
+	}
+	resultMinor := input.PayoutMinor - contributed
 
 	var originEventID string
 	if err := tx.QueryRow(ctx, `select gen_random_uuid()::text`).Scan(&originEventID); err != nil {
@@ -450,7 +467,7 @@ func (s *SavingsGroupStore) get(ctx context.Context, userID, groupID string) (Sa
 }
 
 func (s *SavingsGroupStore) decorate(ctx context.Context, group *SavingsGroup) error {
-	contributed, err := s.contributedSince(ctx, group.UserID, group.AccountID, group.CycleStart)
+	contributed, err := contributedSince(ctx, s.db, group.UserID, group.AccountID, group.CycleStart)
 	if err != nil {
 		return err
 	}
@@ -522,9 +539,9 @@ func (s *SavingsGroupStore) decorate(ctx context.Context, group *SavingsGroup) e
 	`, group.AccountID, group.UserID).Scan(&group.Currency, &group.CurrentBalance)
 }
 
-func (s *SavingsGroupStore) contributedSince(ctx context.Context, userID, accountID, start string) (int64, error) {
+func contributedSince(ctx context.Context, db transactionRowQuerier, userID, accountID, start string) (int64, error) {
 	var contributed int64
-	err := s.db.QueryRow(ctx, `
+	err := db.QueryRow(ctx, `
 		select coalesce(sum(amount), 0)::bigint
 		from transactions
 		where user_id = $1

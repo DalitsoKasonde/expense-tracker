@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Deleting an investment, or changing the amount of a loan, is refused if the money came from or went into an account you have since closed. It used to leave that account with a hidden balance
+- A savings group's share-out is recorded in the group's own currency, into an open account in that currency, and cannot be recorded twice by tapping twice. If it cannot be saved, the form says why
 - An account whose entries have all been deleted can be removed; it used to fail with an error
 - An entry can no longer be moved out of an account you have closed, or saved into one that is being closed at that moment
 - The account behind a loan or savings group can no longer be closed on its own, which left the loan or group unable to record anything

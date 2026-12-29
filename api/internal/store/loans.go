@@ -348,6 +348,10 @@ func (s *LoanStore) recordBorrowedWithTx(ctx context.Context, tx pgx.Tx, userID 
 	if err := validateLoanCashAccount(ctx, tx, userID, input.CashAccountID, input.Currency); err != nil {
 		return LoanRepaymentResult{}, err
 	}
+	// What is owed is recorded in the loan's own account, which could once be closed.
+	if err := holdOpenAccounts(ctx, tx, userID, []string{loan.LiabilityAccountID}); err != nil {
+		return LoanRepaymentResult{}, err
+	}
 	var originEventID string
 	if err := tx.QueryRow(ctx, `select gen_random_uuid()::text`).Scan(&originEventID); err != nil {
 		return LoanRepaymentResult{}, err

@@ -5,7 +5,7 @@ import { formatMoney } from "@/lib/format-money";
 import { useUserCurrency } from "@/lib/use-user-currency";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConfirmationDialog, FormDialog } from "@/components/ui/dialogs";
-import { isSpendableAccount, spendableAccounts } from "@/lib/spendable-accounts";
+import { spendableAccounts } from "@/lib/spendable-accounts";
 import { localDate } from "@/lib/date-terms";
 
 type Account = {
@@ -30,6 +30,7 @@ type SavingsGroup = {
   loanRepaymentsMinor: number;
   pendingLoanMinor: number;
   currentBalance: number;
+  currency: string;
 };
 
 function toMinor(value: string) {
@@ -66,6 +67,11 @@ export default function SavingsGroupsSettingsPage() {
   const cashAccounts = useMemo(() => spendableAccounts(accounts), [accounts]);
   const shareoutGroups = useMemo(() => groups.filter((group) => group.isShareoutGroup), [groups]);
   const selectedShareoutGroup = shareoutGroups.find((group) => group.id === shareout.groupId);
+  // A share-out is paid in the group's own money, whatever currency the app shows.
+  const payoutAccounts = cashAccounts.filter((account) => account.currency === selectedShareoutGroup?.currency);
+  const payoutAccountId = payoutAccounts.some((account) => account.id === shareout.cashAccountId)
+    ? shareout.cashAccountId
+    : payoutAccounts[0]?.id ?? "";
   const groupPendingDeletion = groups.find((group) => group.id === deleteId);
 
   const loadData = useCallback(async () => {
@@ -79,7 +85,6 @@ export default function SavingsGroupsSettingsPage() {
     setShareout((current) => ({
       ...current,
       groupId: current.groupId || loadedShareoutGroups[0]?.id || "",
-      cashAccountId: current.cashAccountId || loadedAccounts?.find(isSpendableAccount)?.id || "",
     }));
   }, [apiCall]);
 
@@ -133,11 +138,11 @@ export default function SavingsGroupsSettingsPage() {
       await apiCall(`/v1/savings-groups/${shareout.groupId}/shareout`, {
         method: "POST",
         body: {
-          cashAccountId: shareout.cashAccountId,
+          cashAccountId: payoutAccountId,
           payoutMinor: toMinor(shareout.payout),
           cycleEnd: shareout.cycleEnd,
           note: shareout.note || undefined,
-          currency: userCurrency,
+          currency: selectedShareoutGroup?.currency,
         },
       });
       resetShareoutForm();
@@ -199,7 +204,7 @@ export default function SavingsGroupsSettingsPage() {
             <button className="btn btn-primary" type="button" onClick={() => setCreateOpen(true)}>
               Create group
             </button>
-            <button className="btn btn-ghost" type="button" onClick={() => setShareoutOpen(true)} disabled={shareoutGroups.length === 0 || cashAccounts.length === 0}>
+            <button className="btn btn-ghost" type="button" onClick={() => { setStatus(""); setShareoutOpen(true); }} disabled={shareoutGroups.length === 0 || cashAccounts.length === 0}>
               Record share-out
             </button>
           </div>
@@ -230,10 +235,10 @@ export default function SavingsGroupsSettingsPage() {
                     <tr key={group.id}>
                       <td data-label="Name" className="font-semibold text-on-surface">{group.name}</td>
                       <td data-label="Cycle" className="text-on-surface-soft">{`${new Date(group.cycleStart).toLocaleDateString()} · ${group.cycleLengthMonths} months`}</td>
-                      <td data-label="Balance" className="text-on-surface">{formatMoney(group.currentBalance, userCurrency)}</td>
-                      <td data-label="Contributed" className="text-on-surface-soft">{formatMoney(group.contributedMinor, userCurrency)}</td>
-                      <td data-label="Loan repayments" className="text-on-surface-soft">{formatMoney(group.loanRepaymentsMinor, userCurrency)}</td>
-                      <td data-label="Pending from loans" className="text-on-surface-soft">{group.pendingLoanMinor > 0 ? formatMoney(group.pendingLoanMinor, userCurrency) : "—"}</td>
+                      <td data-label="Balance" className="text-on-surface">{formatMoney(group.currentBalance, group.currency)}</td>
+                      <td data-label="Contributed" className="text-on-surface-soft">{formatMoney(group.contributedMinor, group.currency)}</td>
+                      <td data-label="Loan repayments" className="text-on-surface-soft">{formatMoney(group.loanRepaymentsMinor, group.currency)}</td>
+                      <td data-label="Pending from loans" className="text-on-surface-soft">{group.pendingLoanMinor > 0 ? formatMoney(group.pendingLoanMinor, group.currency) : "—"}</td>
                       <td data-label="Actions">
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -355,7 +360,7 @@ export default function SavingsGroupsSettingsPage() {
         description="Payout minus contributions becomes gain or loss."
         submitLabel="Record share-out"
         pending={saving}
-        error={status.startsWith("Failed") ? status : undefined}
+        error={shareoutOpen && status ? status : undefined}
         onSubmit={closeCycle}
         onClose={resetShareoutForm}
       >
@@ -372,10 +377,10 @@ export default function SavingsGroupsSettingsPage() {
             </select>
           </div>
           <div className="field">
-            <label>Cash account</label>
-            <select value={shareout.cashAccountId} onChange={(event) => setShareout((current) => ({ ...current, cashAccountId: event.target.value }))} required>
+            <label htmlFor="shareout-account">Cash account</label>
+            <select id="shareout-account" value={payoutAccountId} onChange={(event) => setShareout((current) => ({ ...current, cashAccountId: event.target.value }))} required>
               <option value="">Select account</option>
-              {cashAccounts.map((account) => (
+              {payoutAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {[account.name, account.accountType?.replaceAll("_", " "), account.currency].filter(Boolean).join(" · ")}
                 </option>
@@ -384,8 +389,8 @@ export default function SavingsGroupsSettingsPage() {
           </div>
           <div className="splitFields">
             <div className="field">
-              <label>Net payout</label>
-              <input type="number" step="0.01" value={shareout.payout} onChange={(event) => setShareout((current) => ({ ...current, payout: event.target.value }))} required />
+              <label htmlFor="shareout-payout">Net payout</label>
+              <input id="shareout-payout" type="number" step="0.01" value={shareout.payout} onChange={(event) => setShareout((current) => ({ ...current, payout: event.target.value }))} required />
             </div>
             <div className="field">
               <label>Cycle end</label>
@@ -394,8 +399,8 @@ export default function SavingsGroupsSettingsPage() {
           </div>
           {selectedShareoutGroup ? (
             <div className="rounded-md border border-outline bg-surface-soft p-3 text-sm text-on-surface-soft">
-              Saved this cycle: {formatMoney(selectedShareoutGroup.contributedMinor, userCurrency)} · loan repayments returned: {formatMoney(selectedShareoutGroup.loanRepaymentsMinor, userCurrency)}.
-              {selectedShareoutGroup.pendingLoanMinor > 0 ? ` ${formatMoney(selectedShareoutGroup.pendingLoanMinor, userCurrency)} is still pending from linked loans.` : " No linked loan money is pending."}
+              Saved this cycle: {formatMoney(selectedShareoutGroup.contributedMinor, selectedShareoutGroup.currency)} · loan repayments returned: {formatMoney(selectedShareoutGroup.loanRepaymentsMinor, selectedShareoutGroup.currency)}.
+              {selectedShareoutGroup.pendingLoanMinor > 0 ? ` ${formatMoney(selectedShareoutGroup.pendingLoanMinor, selectedShareoutGroup.currency)} is still pending from linked loans.` : " No linked loan money is pending."}
             </div>
           ) : null}
           <div className="field">
