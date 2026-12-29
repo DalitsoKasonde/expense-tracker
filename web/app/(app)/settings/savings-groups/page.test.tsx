@@ -104,6 +104,27 @@ describe("savings group settings", () => {
     expect(new Set([first, fourth, fifth]).size).toBe(3);
   });
 
+  it("says a share-out was recorded even when the page cannot refresh", async () => {
+    let recorded = false;
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path.endsWith("/shareout")) {
+        recorded = true;
+        return Promise.resolve({});
+      }
+      if (recorded) return Promise.reject(new Error("failed to list savings groups"));
+      return Promise.resolve(path === "/v1/savings-groups" ? [group()] : [{ id: "kwacha", name: "Airtel", accountType: "mobile_money", accountClass: "asset", currency: "ZMW" }]);
+    });
+    render(<SavingsGroupsSettingsPage />);
+    const open = await screen.findByRole("button", { name: "Record share-out" });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Net payout"), { target: { value: "260" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record share-out" }));
+
+    expect(await screen.findByText("Share-out recorded. The figures here could not be refreshed yet.")).toBeInTheDocument();
+  });
+
   it("says which currency is missing when no account can take the share-out", async () => {
     mocks.apiCall.mockImplementation((path: string) => Promise.resolve(path === "/v1/savings-groups"
       ? [group({ currency: "USD" })]

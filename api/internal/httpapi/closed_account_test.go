@@ -196,12 +196,33 @@ func TestAShareOutSentAgainIsRecordedOnce(t *testing.T) {
 	}
 	l.wantBalance(wallet, 5_640)
 
+	// More at once than there are database connections: each must give its own
+	// back, or they all wait for one another and the whole app stops with them.
+	many := int(l.db.Config().MaxConns) * 3
+	crowd := make(chan *httptest.ResponseRecorder, many)
+	for range many {
+		go func() { crowd <- send("crowd", 5, "2026-11-30") }()
+	}
+	recorded := map[string]bool{}
+	for range many {
+		select {
+		case response := <-crowd:
+			recorded[event(response)] = true
+		case <-time.After(10 * time.Second):
+			t.Fatal("identical share-outs are waiting for one another")
+		}
+	}
+	if len(recorded) != 1 {
+		t.Errorf("recorded %d times", len(recorded))
+	}
+	l.wantBalance(wallet, 5_645)
+
 	// One that was refused can be corrected and sent with the same key.
 	if response := send("three", -1, "2026-11-30"); response.Code != http.StatusBadRequest {
 		t.Errorf("negative payout: %d", response.Code)
 	}
 	event(send("three", 60, "2026-11-30"))
-	l.wantBalance(wallet, 5_700)
+	l.wantBalance(wallet, 5_705)
 }
 
 func TestBorrowingIsRefusedWhenTheLoansOwnAccountIsClosed(t *testing.T) {

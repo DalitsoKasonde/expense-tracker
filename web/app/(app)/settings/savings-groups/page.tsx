@@ -156,8 +156,11 @@ export default function SavingsGroupsSettingsPage() {
       });
       delete shareoutKeys.current[groupId];
       resetShareoutForm();
-      await loadData();
-      setStatus("Share-out recorded and cycle rolled forward.");
+      // Recorded either way: a failure to refresh must not invite another try.
+      const refreshed = await loadData().then(() => true, () => false);
+      setStatus(refreshed
+        ? "Share-out recorded and cycle rolled forward."
+        : "Share-out recorded. The figures here could not be refreshed yet.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Failed to close cycle");
       if (error instanceof ApiRequestError && error.status === 409) {

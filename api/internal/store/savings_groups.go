@@ -291,7 +291,13 @@ func (s *SavingsGroupStore) CloseCycle(ctx context.Context, userID string, input
 			if err := json.Unmarshal(recorded.Response, &result); err != nil {
 				return SavingsGroupCloseResult{}, err
 			}
-			result.Group = group
+			// Give the connection back before asking for another: with enough
+			// repeats waiting, each would hold one and none could finish. Read
+			// again, because the group was read before the first had saved.
+			_ = tx.Rollback(ctx)
+			if result.Group, err = s.get(ctx, userID, input.GroupID); err != nil {
+				return SavingsGroupCloseResult{}, err
+			}
 			return result, s.decorate(ctx, &result.Group)
 		}
 	}
