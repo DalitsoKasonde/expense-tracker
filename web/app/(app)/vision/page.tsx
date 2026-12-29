@@ -1,18 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AddIcon, VisionIcon } from "@/components/nav-icons";
 import { GoalBoard, GoalRow } from "@/components/planning/goal-board";
 import { GoalDialog } from "@/components/planning/goal-dialog";
 import { PlanAlert, PlanPage, PlanSection, PlanSkeleton } from "@/components/planning/plan-page";
 import { AsyncErrorState, Button } from "@/components/ui";
 import type { Goal } from "@/lib/planning";
+import { forgetOtherPhotos } from "@/lib/use-photo";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 
 export default function GoalsPage() {
   const { data, error, loading, reload } = usePlan<{ goals: Goal[] }>("/v1/goals");
   const { change, error: changeError } = usePlanChange();
   const [adding, setAdding] = useState(false);
+  useEffect(() => { if (data) void forgetOtherPhotos(data.goals.map((goal) => goal.photoId)); }, [data]);
   const ahead = data?.goals.filter((goal) => !goal.reachedAt) ?? [];
   const reached = data?.goals.filter((goal) => goal.reachedAt) ?? [];
 

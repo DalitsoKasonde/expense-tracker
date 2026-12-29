@@ -4,7 +4,7 @@ import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApiCall } from "./client-api";
 import { deviceUser } from "./device-user";
-import { deleteCachedData, getCachedData } from "./offline-db";
+import { deleteCachedData, getCachedData, getCachedPaths } from "./offline-db";
 import { PhotoError, shrinkPhoto } from "./shrink-photo";
 import { usePlanChange } from "./use-planning";
 
@@ -36,6 +36,21 @@ export function usePhoto(id: string | null | undefined): string | null {
   }, [apiCall, id, status]);
 
   return id && shown?.id === id ? shown.url : null;
+}
+
+/**
+ * Drops the copies of photos that are on no goal and not on Today: replaced or
+ * removed on another device, or deleted with their goal.
+ */
+export async function forgetOtherPhotos(goalPhotoIds: Array<string | null>) {
+  const owner = deviceUser();
+  // Without a connection the list may be older than the photos.
+  if (!owner || !navigator.onLine) return;
+  const today = await getCachedData<{ photoId?: string | null }>(owner, "/v1/today");
+  const shown = new Set([...goalPhotoIds, today?.data.photoId].map((id) => photoPath(id ?? "")));
+  for (const path of await getCachedPaths(owner)) {
+    if (path.startsWith(photoPath("")) && !shown.has(path)) await deleteCachedData(owner, path);
+  }
 }
 
 /** Puts a photo at `path`, or takes away the one there. */
@@ -75,10 +90,5 @@ export function usePhotoChange(path: string, photoId: string | null | undefined)
     return saved;
   }, [change, forget, path]);
 
-  const clear = useCallback(() => {
-    setProblem("");
-    clearError();
-  }, [clearError]);
-
-  return { choose, remove, clear, busy: preparing || saving, error: problem || error };
+  return { choose, remove, busy: preparing || saving, error: problem || error };
 }

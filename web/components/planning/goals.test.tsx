@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), push: vi.fn(), replace: vi.f
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { id: "me" } }, status: "authenticated" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
-vi.mock("@/lib/offline-db", () => ({ getCachedData: async (_: string, path: string) => mocks.kept[path] ?? null, deleteCachedData: mocks.forgotten }));
+vi.mock("@/lib/offline-db", () => ({ getCachedData: async (_: string, path: string) => mocks.kept[path] ?? null, getCachedPaths: async () => Object.keys(mocks.kept), deleteCachedData: mocks.forgotten }));
 vi.mock("@/lib/shrink-photo", async (original) => ({ ...await original<object>(), shrinkPhoto: mocks.shrink }));
 
 const goal = (id: string, extra: Partial<Goal> = {}): Goal => ({ id, name: id, reason: "", photoId: null, reachedAt: null, nextStepId: null, nextStep: null, stepCount: 0, doneStepCount: 0, updatedAt: "2026-12-29T12:32:00Z", ...extra });
@@ -87,6 +87,57 @@ describe("the vision board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try the photo again" }));
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/vision/made"));
     expect(writes().map(([, path]) => path)).toEqual(["/v1/goals", "/v1/goals/made/photo", "/v1/goals/made/photo"]);
+  });
+});
+
+describe("a goal saved slowly", () => {
+  const start = async () => {
+    let answer = () => {};
+    const server = mocks.apiCall.getMockImplementation()!;
+    mocks.apiCall.mockImplementation(async (path: string, call?: Call) => {
+      if (call?.method && path === "/v1/goals") await new Promise<void>((resolve) => { answer = resolve; });
+      return server(path, call);
+    });
+    const view = render(<GoalsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "New goal" }));
+    fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "Ocean" } });
+    choose();
+    await screen.findByText("beach.jpg");
+    fireEvent.click(screen.getByRole("button", { name: "Save goal" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    return { ...view, answer: () => act(async () => answer()) };
+  };
+
+  it("leaves the next goal alone after Cancel, and still gets its photo", async () => {
+    const { answer } = await start();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "New goal" }));
+    fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "Garden" } });
+    await answer();
+    await waitFor(() => expect(writes()[1]?.[1]).toBe("/v1/goals/made/photo"));
+    expect(screen.getByLabelText("Goal")).toHaveValue("Garden");
+    expect(screen.getByLabelText("Goal")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save goal" })).toBeEnabled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("does not pull the person back from another page", async () => {
+    const { answer, unmount } = await start();
+    unmount();
+    await answer();
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("photos kept on the device", () => {
+  it("are dropped once they are on no goal and not on Today", async () => {
+    goals = [goal("Ocean", { photoId: "here" })];
+    mocks.kept = { "/v1/photos/here": { data: { data: "a" } }, "/v1/photos/gone": { data: { data: "b" } }, "/v1/photos/day": { data: { data: "c" } }, "/v1/today": { data: { photoId: "day" } }, "/v1/notes?limit=1": {} };
+    render(<GoalsPage />);
+    await waitFor(() => expect(mocks.forgotten).toHaveBeenCalled());
+    await act(async () => {});
+    expect(mocks.forgotten.mock.calls).toEqual([["me", "/v1/photos/gone"]]);
   });
 });
 

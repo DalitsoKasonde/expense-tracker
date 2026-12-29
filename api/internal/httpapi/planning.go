@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,10 @@ func writePlanningError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// maxPlanningBody has room for the largest photo or note as JSON, and little
+// more: a request is held in memory whole while it is read.
+const maxPlanningBody = 3 << 19
+
 // planningRoute answers one signed-in request with whatever the handler returns.
 func (s *Server) planningRoute(status int, handle func(r *http.Request, userID, id string) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +55,15 @@ func (s *Server) planningRoute(status int, handle func(r *http.Request, userID, 
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		result, err := handle(r, claims.UserID, chi.URLParam(r, "id"))
+		id := chi.URLParam(r, "id")
+		// "/v1/goals//photo" has a goal in it that is missing, which is not the
+		// same as a request that is about no goal.
+		if id == "" && slices.Contains(chi.RouteContext(r.Context()).URLParams.Keys, "id") {
+			writePlanningError(w, r, store.ErrNotFound)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxPlanningBody)
+		result, err := handle(r, claims.UserID, id)
 		if err != nil {
 			var bad badRequest
 			if errors.As(err, &bad) {

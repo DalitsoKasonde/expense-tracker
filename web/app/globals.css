@@ -3621,7 +3621,6 @@ a.card:hover {
 .daySun > div { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; font-weight: 600; }
 
 .dayHero { position: relative; }
-.sectionTabs + .dayHero { margin-top: 12px; }
 .dayPhoto { position: absolute; inset: 0; background-position: center; background-size: cover; }
 .dayPhoto::after { position: absolute; inset: 0; background: var(--photo-shade); content: ""; }
 .dayHeroInner { position: relative; }
@@ -3765,6 +3764,7 @@ a.card:hover {
   .goalBoard { display: flex; flex-wrap: wrap; gap: 8px; }
   .goalTile { height: 500px; flex: 1 1 104px; transition: flex-grow 240ms ease; }
   .goalTile.is-open { flex: 6 1 540px; }
+  .goalTile:not(.is-open) { max-width: 320px; }
   .goalTile .goalPhoto { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; }
   .goalTile .goalCard { position: absolute; bottom: 20px; left: 20px; display: none; width: min(380px, calc(100% - 40px)); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-raised); }
   .goalTile.is-open .goalCard { display: grid; }
@@ -3802,6 +3802,7 @@ a.card:hover {
     scrollbar-width: none;
   }
   .sectionTabs .rangeChip { flex: none; }
+  .sectionTabs + .dayHero { margin-top: 12px; }
   .dayHeroInner { padding: 20px 16px; }
   .dayHero h1 { font-size: 32px; }
   .boardColumn:not(.is-current) { display: none; }

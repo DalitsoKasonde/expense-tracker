@@ -123,6 +123,22 @@ export async function setCachedData(userId: string, path: string, data: JsonValu
   }
 }
 
+/** The addresses of everything saved for one person. */
+export async function getCachedPaths(userId: string): Promise<string[]> {
+  const prefix = cacheKey(userId, "");
+  try {
+    const db = await initDb();
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction("cache", "readonly").objectStore("cache").getAllKeys();
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result.map(String).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
+    });
+  } catch (error) {
+    console.error("IndexedDB getCachedPaths error:", error);
+    return [];
+  }
+}
+
 /** Drops one saved response, for something that has been replaced or deleted. */
 export async function deleteCachedData(userId: string, path: string): Promise<void> {
   try {

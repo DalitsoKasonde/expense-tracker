@@ -10,29 +10,31 @@ import type { GoalDetail } from "@/lib/planning";
 import { usePhotoChange } from "@/lib/use-photo";
 import { usePlanChange } from "@/lib/use-planning";
 
-const blank = { name: "", reason: "", firstStep: "" };
+type Props = { open: boolean; onClose: () => void };
 
-export function GoalDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Each opening is a form of its own, so a slow save from the last one cannot reach into it. */
+export function GoalDialog({ open, onClose }: Props) {
+  const [opening, setOpening] = useState(0);
+  useEffect(() => (open ? () => setOpening((now) => now + 1) : undefined), [open]);
+  return <GoalForm key={opening} open={open} onClose={onClose} />;
+}
+
+function GoalForm({ open, onClose }: Props) {
   const router = useRouter();
-  const { change, error, saving, clearError } = usePlanChange();
+  const { change, error, saving } = usePlanChange();
   const photo = usePhotoChange("", null);
-  const { clear: clearPhoto } = photo;
-  const [form, setForm] = useState(blank);
+  const [form, setForm] = useState({ name: "", reason: "", firstStep: "" });
   const [file, setFile] = useState<File | null>(null);
   // The goal, once it is saved and only its photo is not.
   const [made, setMade] = useState("");
-  const key = useRef("");
-
+  // Trying again must not make two.
+  const key = useRef(newIdempotencyKey());
+  // Cancelled, or on another page: what was sent still finishes, out of sight.
+  const gone = useRef(false);
   useEffect(() => {
-    if (!open) return;
-    setForm(blank);
-    setFile(null);
-    setMade("");
-    // One for each time the form is opened: trying again must not make two.
-    key.current = newIdempotencyKey();
-    clearError();
-    clearPhoto();
-  }, [open, clearError, clearPhoto]);
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
 
   return (
     <FormDialog
@@ -52,6 +54,7 @@ export function GoalDialog({ open, onClose }: { open: boolean; onClose: () => vo
           setMade(id);
         }
         if (file && !(await photo.choose(file, `/v1/goals/${id}/photo`))) return;
+        if (gone.current) return;
         onClose();
         router.push(`/vision/${id}` as Route);
       }}

@@ -225,6 +225,23 @@ func TestOnlyAPhotoTheAppMadeSmallerIsKept(t *testing.T) {
 	}
 }
 
+func TestPhotoRequestsAreSmallAndNameTheirGoal(t *testing.T) {
+	l := newLedger(t)
+	l.putPhoto("/v1/today/photo", picture(t, 20, 100))
+	// Read whole, a few of these at once would fill the server's memory.
+	if response := l.send("POST", "/v1/today/photo", "", fields{"data": make([]byte, 3<<20)}); response.Code != 400 || !strings.Contains(response.Body.String(), "too large") {
+		t.Errorf("a huge request = %d: %s", response.Code, response.Body)
+	}
+	for _, method := range []string{"POST", "DELETE"} {
+		if response := l.send(method, "/v1/goals//photo", "", fields{"data": picture(t, 20, 200)}); response.Code != 404 {
+			t.Errorf("%s with no goal = %d", method, response.Code)
+		}
+	}
+	if answer[store.Today](l, l.send("GET", "/v1/today", "", nil), 200).PhotoID == nil {
+		t.Error("a request with no goal took away Today's photo")
+	}
+}
+
 func TestAGoalSentAgainIsSavedOnce(t *testing.T) {
 	l := newLedger(t)
 	ids := map[string]bool{}
