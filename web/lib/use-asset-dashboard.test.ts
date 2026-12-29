@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useAssetDashboard } from "./use-asset-dashboard";
 
@@ -39,4 +39,23 @@ it("settles on not found for an investment that does not exist", async () => {
   await waitFor(() => expect(apiCall).toHaveBeenCalledWith("/v1/assets"));
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.asset).toBeNull();
+});
+
+it("reports a failed lookup as a failure, and finds the investment on retry", async () => {
+  const working = apiCall.getMockImplementation()!;
+  apiCall.mockImplementation((path: string) => (path === "/v1/assets" ? Promise.reject(new Error("no connection")) : working(path)));
+  const { result } = renderHook(() => useAssetDashboard("usd-bond"));
+  await waitFor(() => expect(result.current.error).toBe("no connection"));
+  expect(result.current.loading).toBe(false);
+
+  apiCall.mockImplementation(working);
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.asset).toBeTruthy());
+  expect(result.current.error).toBeNull();
+});
+
+it("reports a dashboard that never loaded as a failure, not a missing investment", async () => {
+  apiCall.mockRejectedValue(new Error("server unavailable"));
+  const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
+  await waitFor(() => expect(result.current.error).toBe("server unavailable"));
 });

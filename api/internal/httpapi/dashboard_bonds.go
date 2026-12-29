@@ -72,15 +72,21 @@ func (s *Server) upsertAssetValuation(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to verify asset", http.StatusInternalServerError)
 		return
 	}
-	owned := false
+	owned, assetCurrency := false, ""
 	for _, asset := range assets {
 		if asset.ID == assetID {
-			owned = true
+			owned, assetCurrency = true, asset.Currency
 			break
 		}
 	}
 	if !owned {
 		http.Error(w, "asset not found", http.StatusNotFound)
+		return
+	}
+	// Dashboards read valuations in the investment's own currency, so any other
+	// would be saved and then never used.
+	if currency != assetCurrency {
+		http.Error(w, "this investment is in "+assetCurrency+", so its value must be too", http.StatusBadRequest)
 		return
 	}
 

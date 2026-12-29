@@ -100,15 +100,59 @@ func (s *AssetStore) Create(ctx context.Context, userID, investmentTypeID, asset
 	return asset, normalizeWriteError(err)
 }
 
+// assetIdentityChangeAllowed decides whether an investment may change currency or
+// class. Its purchases, schedule and valuations were all recorded in the ones it
+// has now, and none of them would follow the change.
+func assetIdentityChangeAllowed(current, next Asset, hasHistory bool) error {
+	if !hasHistory || (current.Currency == next.Currency && current.AssetClass == next.AssetClass) {
+		return nil
+	}
+	return ErrAssetIdentityLocked
+}
+
+// Update edits an investment. An empty class or currency keeps the current one.
 func (s *AssetStore) Update(ctx context.Context, id, userID, assetClass, name, currency string, symbol *string) (Asset, error) {
-	var asset Asset
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return Asset{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Anything recording money against the investment needs a share of this row,
+	// so nothing can be added between looking for history and saving.
+	var current Asset
+	err = tx.QueryRow(ctx, `
+		select asset_class, currency from assets where id = $1 and user_id = $2 for update
+	`, id, userID).Scan(&current.AssetClass, &current.Currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Asset{}, ErrNotFound
+	}
+	if err != nil {
+		return Asset{}, err
+	}
 	if assetClass == "" {
-		assetClass = "other"
+		assetClass = current.AssetClass
 	}
 	if currency == "" {
-		currency = "ZMW"
+		currency = current.Currency
 	}
-	err := s.db.QueryRow(ctx, `
+
+	var hasHistory bool
+	if err := tx.QueryRow(ctx, `
+		select exists (select 1 from transactions where asset_id = $1 and deleted_at is null)
+		    or exists (select 1 from asset_lots where asset_id = $1)
+		    or exists (select 1 from asset_valuations where asset_id = $1)
+		    or exists (select 1 from bond_positions where asset_id = $1)
+		    or exists (select 1 from bond_cashflows where asset_id = $1)
+	`, id).Scan(&hasHistory); err != nil {
+		return Asset{}, err
+	}
+	if err := assetIdentityChangeAllowed(current, Asset{AssetClass: assetClass, Currency: currency}, hasHistory); err != nil {
+		return Asset{}, err
+	}
+
+	var asset Asset
+	if err := tx.QueryRow(ctx, `
 		update assets
 		set asset_class = $1, name = $2, symbol = $3, currency = $4
 		where id = $5 and user_id = $6
@@ -122,8 +166,10 @@ func (s *AssetStore) Update(ctx context.Context, id, userID, assetClass, name, c
 		&asset.Symbol,
 		&asset.Currency,
 		&asset.CreatedAt,
-	)
-	return asset, normalizeWriteError(err)
+	); err != nil {
+		return Asset{}, normalizeWriteError(err)
+	}
+	return asset, tx.Commit(ctx)
 }
 
 func (s *AssetStore) Delete(ctx context.Context, id, userID string) error {

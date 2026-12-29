@@ -15,8 +15,9 @@ export function useAssetDashboard(assetId: string) {
   const apiCall = useApiCall();
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
-  // A null currency records that the lookup finished without finding it.
-  const [lookup, setLookup] = useState<{ assetId: string; currency: string | null } | null>(null);
+  // A null currency records that the lookup finished without finding it, which is
+  // not the same as the lookup failing.
+  const [lookup, setLookup] = useState<{ assetId: string; currency: string | null; failure?: string } | null>(null);
   const currency = lookup?.assetId === assetId ? lookup.currency : undefined;
   const { data, loading, error, reload } = useUnifiedDashboard(currency ?? undefined);
 
@@ -28,9 +29,16 @@ export function useAssetDashboard(assetId: string) {
     if (!needsLookup) return;
     let ignore = false;
     void apiCallRef.current<Array<{ id: string; currency: string }>>("/v1/assets")
-      .catch(() => null)
-      .then((assets) => {
-        if (!ignore) setLookup({ assetId, currency: assets?.find((item) => item.id === assetId)?.currency ?? null });
+      .then(
+        (assets) => ({ assetId, currency: assets?.find((item) => item.id === assetId)?.currency ?? null }),
+        (reason: unknown) => ({
+          assetId,
+          currency: null,
+          failure: reason instanceof Error ? reason.message : "Failed to load this investment",
+        }),
+      )
+      .then((result) => {
+        if (!ignore) setLookup(result);
       });
     return () => {
       ignore = true;
@@ -39,5 +47,12 @@ export function useAssetDashboard(assetId: string) {
 
   // Still looking until the dashboard for the currency we found has arrived.
   const switching = missing && !error && Boolean(currency) && data?.currency !== currency;
-  return { data, asset, loading: loading || needsLookup || switching, reload };
+  const lookupFailure = lookup?.assetId === assetId ? lookup.failure : undefined;
+  // Only when there is nothing to show: a failed refresh keeps the last figures.
+  const loadError = asset ? null : lookupFailure ?? error;
+  const retry = () => {
+    if (lookupFailure) setLookup(null);
+    else reload();
+  };
+  return { data, asset, loading: loading || needsLookup || switching, error: loadError, reload, retry };
 }
