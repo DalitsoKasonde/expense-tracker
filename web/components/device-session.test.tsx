@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   session: { data: null as null | { user: { id: string }; expired?: boolean }, status: "loading" },
-  finish: vi.fn(), state: vi.fn(), claim: vi.fn(), release: vi.fn(), login: vi.fn(), reload: vi.fn(),
+  finish: vi.fn(), state: vi.fn(), claim: vi.fn(), release: vi.fn(), login: vi.fn(), reload: vi.fn(), publicPage: vi.fn(),
 }));
 vi.mock("next-auth/react", () => ({ useSession: () => mocks.session }));
 vi.mock("@/lib/browser-auth", () => ({ finishSignOut: mocks.finish, readSessionState: mocks.state }));
 vi.mock("@/lib/device-data", () => ({ claimDevice: mocks.claim, releaseDevice: mocks.release, saveHomeForOffline: vi.fn() }));
-vi.mock("@/lib/page-navigation", () => ({ replaceWithLogin: mocks.login, reloadPage: mocks.reload }));
+vi.mock("@/lib/page-navigation", () => ({ replaceWithLogin: mocks.login, reloadPage: mocks.reload, onPublicPage: mocks.publicPage }));
 
 import { beginSignOut, completeSignOut } from "@/lib/device-user";
 import { installTestStorage } from "@/lib/test-storage";
@@ -21,7 +21,7 @@ let store: Map<string, string>;
 beforeEach(() => {
   store = installTestStorage([["expenses.deviceUser", "ana"]]);
   completeSignOut();
-  for (const mock of [mocks.finish, mocks.state, mocks.claim, mocks.release, mocks.login, mocks.reload]) mock.mockReset();
+  for (const mock of [mocks.finish, mocks.state, mocks.claim, mocks.release, mocks.login, mocks.reload, mocks.publicPage]) mock.mockReset();
   mocks.claim.mockResolvedValue(undefined);
   mocks.release.mockResolvedValue(undefined);
   mocks.session = { data: null, status: "unauthenticated" };
@@ -78,6 +78,16 @@ describe("DeviceDataGuard", () => {
     render(<DeviceDataGuard />);
     await waitFor(() => expect(mocks.release).toHaveBeenCalled());
     expect(mocks.claim).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.login).toHaveBeenCalled());
+  });
+
+  it("leaves someone on a public page where they are when an old session has ended", async () => {
+    mocks.publicPage.mockReturnValue(true);
+    mocks.state.mockResolvedValue("signed-out");
+    render(<DeviceDataGuard />);
+    await waitFor(() => expect(mocks.release).toHaveBeenCalled());
+    await act(async () => {});
+    expect(mocks.login).not.toHaveBeenCalled();
   });
 
   it("does not act on an answer about someone who has since been replaced", async () => {

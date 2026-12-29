@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { deleteSavedPages } from "./device-data";
+import { deleteSavedPages, saveHomeForOffline } from "./device-data";
+import { setDeviceUser } from "./device-user";
+import { installTestStorage } from "./test-storage";
 
 type Handler = (event: unknown) => void;
 
@@ -66,5 +68,23 @@ describe("the service worker", () => {
     const worker = startWorker(["expenses-v0.4", "expenses-v0.5", "expenses-pages"]);
     await worker.activate();
     expect([...worker.stores.keys()]).toEqual(["expenses-v0.5", "expenses-pages"]);
+  });
+
+  it("does not take Home from what the previous version saved for someone else", async () => {
+    installTestStorage();
+    setDeviceUser("ben");
+    const worker = startWorker(["expenses-v0.4"]);
+    worker.stores.get("expenses-v0.4")!.set("https://app.test/today", new Response("Ana's page"));
+    const saved = new Map<string, Response>();
+    vi.stubGlobal("caches", { ...worker.caches, open: async () => ({
+      match: async (path: string) => saved.get(path), put: async (path: string, page: Response) => void saved.set(path, page),
+    }) });
+    vi.stubGlobal("navigator", { serviceWorker: { ready: Promise.resolve() } });
+    // The previous worker: its own cache first, and it does not know the header.
+    vi.stubGlobal("fetch", async () => worker.stores.get("expenses-v0.4")?.get("https://app.test/today") ?? new Response("Ben's page"));
+
+    await saveHomeForOffline("ben");
+    expect(await saved.get("/today")?.text()).toBe("Ben's page");
+    vi.unstubAllGlobals();
   });
 });

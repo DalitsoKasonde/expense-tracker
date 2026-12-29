@@ -46,6 +46,9 @@ export async function saveHomeForOffline(userId: string) {
     await navigator.serviceWorker.ready;
     const pages = await caches.open(PAGE_CACHES[0]);
     if (await pages.match(HOME)) return;
+    // The last version's worker, if still in charge, would answer from its own
+    // cache with whoever's page is in it. Emptied, it has to ask the server.
+    await caches.delete(PAGE_CACHES[1]);
     const response = await fetch(HOME, { headers: { [SAVE_PAGE_HEADER]: "1" }, cache: "no-store" });
     // A redirect means Home is not theirs to open yet, and a sign-out meanwhile
     // has already emptied this cache.
@@ -70,8 +73,9 @@ export async function claimDevice(userId: string) {
   const trusted = trustedUsers();
   if (previous && previous !== userId && !trusted.includes(previous)) removePersonalItems(previous);
   await Promise.all([
-    // With nobody before them the only saved page is the one just opened.
-    previous && previous !== userId ? deleteSavedPages() : undefined,
+    // Also when nobody is recorded: pages found then could be anyone's, and
+    // saveHomeForOffline puts this person's Home back straight afterwards.
+    previous === userId ? undefined : deleteSavedPages(),
     deleteCachedDataExcept([...trusted, userId]),
   ]);
 }

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { readSessionState } from "@/lib/browser-auth";
 import { claimDevice, releaseDevice, saveHomeForOffline } from "@/lib/device-data";
 import { deviceUser, hasUnownedItems, isDeviceUserEvent, signOutPending } from "@/lib/device-user";
-import { reloadPage } from "@/lib/page-navigation";
+import { onPublicPage, reloadPage, replaceWithLogin } from "@/lib/page-navigation";
 import { forgetUserCurrency } from "@/lib/use-user-currency";
 
 /** Keeps what is saved on this device in step with who is signed in on it. */
@@ -15,7 +15,10 @@ export function DeviceDataGuard() {
   const expired = Boolean(session?.expired);
   const userId = expired ? undefined : session?.user?.id;
 
+  const showedSomeone = useRef(false);
+
   useEffect(() => {
+    if (userId) showedSomeone.current = true;
     // SignOutGate is closing the device; claiming it now would reopen it.
     if (signOutPending()) return;
 
@@ -33,7 +36,12 @@ export function DeviceDataGuard() {
       // "unauthenticated" is also what being offline looks like, so ask.
       const state = await readSessionState();
       // Someone may have signed in from another tab while the answer was coming.
-      if (!ignore && state === "signed-out" && deviceUser() === asked && !signOutPending()) await releaseDevice();
+      if (!ignore && state === "signed-out" && deviceUser() === asked && !signOutPending()) {
+        await releaseDevice();
+        // Left open, the page would go on showing their figures and queue new
+        // entries under nobody.
+        if (asked && !onPublicPage()) replaceWithLogin();
+      }
     };
     const check = () => void releaseIfEnded();
     check();
@@ -63,7 +71,10 @@ export function DeviceDataGuard() {
       leftWith = deviceUser();
     };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted && deviceUser() !== leftWith) reloadPage();
+      const now = deviceUser();
+      // With storage blocked both read as nobody, so a page that was showing
+      // someone is always asked for again.
+      if (event.persisted && (now !== leftWith || (!now && showedSomeone.current))) reloadPage();
     };
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);

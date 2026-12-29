@@ -297,7 +297,10 @@ it("does not hand one person's unowned typing to the next", async () => {
   expect(store.has("expenses.catchUpDraft")).toBe(false);
 });
 
-it("leaves the page just opened alone when nobody was here before", async () => {
+it("clears saved pages for anyone but the person already using the device", async () => {
+  await claimDevice("ana");
+  expect(deletedCaches).toHaveBeenCalledWith("expenses-pages");
+  deletedCaches.mockClear();
   await claimDevice("ana");
   expect(deletedCaches).not.toHaveBeenCalled();
   await claimDevice("ben");
