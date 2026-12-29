@@ -17,6 +17,19 @@ describe("buildNextSteps", () => {
     expect(buildNextSteps(settled)).toEqual([]);
   });
 
+  it("puts a matured bond first, in the bond's own currency", () => {
+    const steps = buildNextSteps({
+      ...settled,
+      incomeMinor: 0,
+      redemptionsDue: [{ assetId: "b1", name: "GRZ 2020", currency: "USD", amountMinor: 1_200_000, maturityDate: "2020-01-01" }],
+    });
+    expect(steps[0]).toEqual({
+      label: "GRZ 2020 has matured. Confirm when its $12,000.00 principal arrives",
+      href: "/investments/b1",
+    });
+    expect(steps).toHaveLength(2);
+  });
+
   it("nudges for income before expenses when neither is recorded", () => {
     const labels = buildNextSteps({ ...settled, incomeMinor: 0, expenseMinor: 0 }).map(
       (step) => step.label,

@@ -118,7 +118,7 @@ func (s *Server) summarizeBonds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	summaries, err := s.bonds.SummarizeByUser(r.Context(), claims.UserID, time.Now())
+	summaries, err := s.bonds.SummarizeByUser(r.Context(), claims.UserID)
 	if err != nil {
 		http.Error(w, "failed to summarize bonds", http.StatusInternalServerError)
 		return
@@ -261,6 +261,38 @@ func (s *Server) confirmBondCoupon(w http.ResponseWriter, r *http.Request) {
 		default:
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, cashflow)
+}
+
+func (s *Server) confirmBondRedemption(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	var req store.ConfirmBondRedemptionInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	// Balances ignore future entries, so a future date would take the bond out
+	// of the portfolio before its money showed anywhere.
+	if req.PaymentDate > time.Now().In(lusakaLocation).Format("2006-01-02") {
+		http.Error(w, "The date received cannot be in the future.", http.StatusBadRequest)
+		return
+	}
+
+	cashflow, err := s.bonds.ConfirmRedemption(r.Context(), claims.UserID, chi.URLParam(r, "assetId"), req)
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "This bond's principal has already been confirmed.", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		writeBondError(w, r, "bonds.confirm_redemption", err)
 		return
 	}
 

@@ -170,17 +170,10 @@ func summarizeBonds(positions []BondPosition, cashflowsByAsset map[string][]Bond
 SummarizeByUser reports realised bond performance per currency across every bond
 the user holds, so a dashboard needs one request rather than one per holding.
 
-It posts due cashflows first, for the same reason the unified dashboard does.
-Without it this endpoint would race the dashboard: both are fetched together, and
-whichever arrives first decides whether a coupon that came due today has been
-turned into income yet — so income could read low until the next reload. Posting
-is idempotent (it only moves projected rows), so doing it here is safe.
+It only reads. Coupons and principal count once their receipt is confirmed, so
+the answer does not depend on which screen loads first.
 */
-func (s *BondStore) SummarizeByUser(ctx context.Context, userID string, asOf time.Time) ([]BondCurrencySummary, error) {
-	if err := s.PostDueCashflows(ctx, userID, asOf); err != nil {
-		return nil, err
-	}
-
+func (s *BondStore) SummarizeByUser(ctx context.Context, userID string) ([]BondCurrencySummary, error) {
 	positions, err := s.ListByUser(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -247,6 +240,15 @@ type AddBondPurchaseInput struct {
 	PurchaseFeeMinor   int64  `json:"purchaseFeeMinor"`
 	PurchaseDate       string `json:"purchaseDate"`
 	Note               string `json:"note"`
+	HistoricalBackfill bool   `json:"historicalBackfill"`
+}
+
+type ConfirmBondRedemptionInput struct {
+	CashAccountID string `json:"cashAccountId"`
+	// AmountMinor is the principal the person was shown, checked against the
+	// bond rather than trusted.
+	AmountMinor        int64  `json:"amountMinor"`
+	PaymentDate        string `json:"paymentDate"`
 	HistoricalBackfill bool   `json:"historicalBackfill"`
 }
 
@@ -836,88 +838,152 @@ func (s *BondStore) ConfirmCoupon(ctx context.Context, userID, assetID string, i
 	return result, nil
 }
 
-func (s *BondStore) PostDueCashflows(ctx context.Context, userID string, asOf time.Time) error {
-	rows, err := s.db.Query(ctx, `
-		select bc.id, bc.asset_id, bc.cash_account_id, bc.event_type, bc.disposition, bc.scheduled_date::text,
-		       bc.net_amount_minor, a.name, a.currency
-		from bond_cashflows bc
-		join assets a on a.id = bc.asset_id
-		where a.user_id = $1
-		  and bc.status = 'projected'
-		  and bc.scheduled_date <= $2
-		  and bc.event_type = 'principal_redemption'
-		  -- A historical bond may have no account to credit. Its redemption stays
-		  -- projected until one is chosen rather than posting to nowhere.
-		  and bc.cash_account_id is not null
-		order by bc.scheduled_date asc, bc.created_at asc
-	`, userID, asOf.Format(dateLayout))
-	if err != nil {
-		return err
+// ConfirmRedemption records that a matured bond's principal has been received.
+//
+// Maturity only makes the principal due. It is credited here, when the person
+// says it arrived, and nowhere else: a bank can pay late, and loading a
+// dashboard must never move money.
+func (s *BondStore) ConfirmRedemption(ctx context.Context, userID, assetID string, input ConfirmBondRedemptionInput) (BondCashflow, error) {
+	if _, err := time.Parse(dateLayout, input.PaymentDate); err != nil {
+		return BondCashflow{}, invalid("Enter the date the principal was received.")
 	}
-	defer rows.Close()
-
-	type dueCashflow struct {
-		ID             string
-		AssetID        string
-		CashAccountID  string
-		EventType      string
-		Disposition    string
-		ScheduledDate  string
-		NetAmountMinor int64
-		AssetName      string
-		Currency       string
-	}
-
-	due := make([]dueCashflow, 0)
-	for rows.Next() {
-		var item dueCashflow
-		if err := rows.Scan(&item.ID, &item.AssetID, &item.CashAccountID, &item.EventType, &item.Disposition, &item.ScheduledDate, &item.NetAmountMinor, &item.AssetName, &item.Currency); err != nil {
-			return err
-		}
-		due = append(due, item)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if len(due) == 0 {
-		return nil
+	if !input.HistoricalBackfill && strings.TrimSpace(input.CashAccountID) == "" {
+		return BondCashflow{}, invalid("Choose the account that received the principal.")
 	}
 
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return err
+		return BondCashflow{}, err
 	}
 	defer tx.Rollback(ctx)
 
-	for _, item := range due {
-		entryKind := "investment_income"
-		note := fmt.Sprintf("Bond coupon from %s", item.AssetName)
-		if item.EventType == "principal_redemption" {
-			entryKind = "bond_principal_redemption"
-			note = fmt.Sprintf("Bond principal redemption from %s", item.AssetName)
-		}
+	// The bond is locked before its redemption is read, in the order AddPurchase
+	// locks them. Two confirmations therefore take turns, and one that overlaps a
+	// purchase sees the principal that purchase leaves behind.
+	var currency, bondName string
+	err = tx.QueryRow(ctx, `
+		select currency, name from assets where id = $1 and user_id = $2 for no key update
+	`, assetID, userID).Scan(&currency, &bondName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BondCashflow{}, ErrNotFound
+	}
+	if err != nil {
+		return BondCashflow{}, err
+	}
 
-		var postedTransactionID string
-		err := tx.QueryRow(ctx, `
+	var cashflowID, status, maturityDate, scheduledAccountID string
+	var principalMinor int64
+	err = tx.QueryRow(ctx, `
+		select id, status, scheduled_date::text, net_amount_minor, coalesce(cash_account_id::text, '')
+		from bond_cashflows
+		where asset_id = $1 and event_type = 'principal_redemption'
+		for update
+	`, assetID).Scan(&cashflowID, &status, &maturityDate, &principalMinor, &scheduledAccountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BondCashflow{}, ErrNotFound
+	}
+	if err != nil {
+		return BondCashflow{}, err
+	}
+	if status != "projected" {
+		return BondCashflow{}, ErrConflict
+	}
+	if input.PaymentDate < maturityDate {
+		return BondCashflow{}, invalid("The principal cannot be received before the bond matures (%s).", maturityDate)
+	}
+	// The screen may have been open while more was bought. Crediting an amount
+	// the person did not see is worse than asking them to look again.
+	if input.AmountMinor != principalMinor {
+		return BondCashflow{}, invalid("The principal on this bond has changed since you opened it. Reload and check the amount.")
+	}
+
+	disposition := "cash_balance"
+	var transactionID *string
+	if input.HistoricalBackfill {
+		// Only a bond that never named an account can be closed without one.
+		// Otherwise the principal would leave the portfolio and arrive nowhere.
+		if scheduledAccountID != "" {
+			return BondCashflow{}, invalid("This bond pays into an account you track. Choose the account that received the principal.")
+		}
+		// No ledger entry: no account moves, and principal is not income.
+		disposition = "historical_cash"
+		input.CashAccountID = ""
+	} else {
+		if err := checkRedemptionAccount(ctx, tx, userID, input.CashAccountID, currency); err != nil {
+			return BondCashflow{}, err
+		}
+		if err := tx.QueryRow(ctx, `
 			insert into transactions (
-				user_id, transaction_date, entry_kind, amount, currency, account_id, asset_id, note, source
-			) values ($1, $2, $3, $4, $5, $6, $7, $8, 'adjustment')
+				user_id, transaction_date, entry_kind, amount, currency, account_id, asset_id,
+				note, source, origin_event_id, origin_event_type
+			) values ($1, $2, 'bond_principal_redemption', $3, $4, $5, $6, $7, 'manual', $8, 'bond_redemption_confirmation')
 			returning id
-		`, userID, item.ScheduledDate, entryKind, item.NetAmountMinor, item.Currency, item.CashAccountID, item.AssetID, note).Scan(&postedTransactionID)
-		if err != nil {
-			return err
-		}
-
-		if _, err := tx.Exec(ctx, `
-			update bond_cashflows
-			set status = 'posted', posted_transaction_id = $1, updated_at = now()
-			where id = $2 and status = 'projected'
-		`, postedTransactionID, item.ID); err != nil {
-			return err
+		`, userID, input.PaymentDate, principalMinor, currency, input.CashAccountID, assetID,
+			fmt.Sprintf("Bond principal redemption from %s", bondName), cashflowID).Scan(&transactionID); err != nil {
+			return BondCashflow{}, err
 		}
 	}
 
-	return tx.Commit(ctx)
+	var result BondCashflow
+	err = tx.QueryRow(ctx, `
+		update bond_cashflows
+		set status = 'posted',
+		    disposition = $2,
+		    cash_account_id = $3,
+		    posted_transaction_id = $4,
+		    payment_date = $5,
+		    confirmed_at = now(),
+		    updated_at = now()
+		where id = $1 and status = 'projected'
+		returning id, asset_id, coalesce(cash_account_id::text, ''), event_type, disposition, scheduled_date::text,
+		          gross_amount_minor, tax_amount_minor, net_amount_minor, status, posted_transaction_id,
+		          destination_asset_id, reinvest_transaction_id, payment_date::text, confirmed_at::text
+	`, cashflowID, disposition, nullableAccountID(input.CashAccountID), transactionID, input.PaymentDate).Scan(
+		&result.ID,
+		&result.AssetID,
+		&result.CashAccountID,
+		&result.EventType,
+		&result.Disposition,
+		&result.ScheduledDate,
+		&result.GrossAmountMinor,
+		&result.TaxAmountMinor,
+		&result.NetAmountMinor,
+		&result.Status,
+		&result.PostedTransactionID,
+		&result.DestinationAssetID,
+		&result.ReinvestTransactionID,
+		&result.PaymentDate,
+		&result.ConfirmedAt,
+	)
+	if err != nil {
+		return BondCashflow{}, normalizeWriteError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return BondCashflow{}, err
+	}
+	return result, nil
+}
+
+func checkRedemptionAccount(ctx context.Context, tx pgx.Tx, userID, accountID, currency string) error {
+	var class, accountType, accountCurrency string
+	err := tx.QueryRow(ctx, `
+		select account_class, account_type, currency
+		from accounts
+		where id = $1 and user_id = $2 and archived_at is null
+	`, accountID, userID).Scan(&class, &accountType, &accountCurrency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if class != "asset" || accountType == "receivable" {
+		return invalid("Principal cannot be paid into a loan or credit account. Choose a bank or mobile money account.")
+	}
+	if accountCurrency != currency {
+		return invalid("This bond is in %s but the account is in %s. Choose a %s account.", currency, accountCurrency, currency)
+	}
+	return nil
 }
 
 func validateCouponConfirmation(input ConfirmBondCouponInput) (int64, float64, error) {

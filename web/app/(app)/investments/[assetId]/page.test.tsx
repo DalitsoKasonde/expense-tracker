@@ -95,7 +95,16 @@ describe("AssetDetailPage", () => {
           taxAmountMinor: 500,
           netAmountMinor: 6_000,
           status: "projected",
-        }],
+        }, ...["2020-01-01", "2999-01-01"].map((scheduledDate) => ({
+          id: `principal-${scheduledDate}`,
+          eventType: "principal_redemption",
+          disposition: "cash_balance",
+          scheduledDate,
+          grossAmountMinor: 100_000,
+          taxAmountMinor: 0,
+          netAmountMinor: 100_000,
+          status: "projected",
+        }))],
       });
       if (path === "/v1/bonds/asset-1/cashflows/coupon-1/confirm" && options?.method === "POST") return Promise.resolve({});
       return Promise.reject(new Error(`unexpected path ${path}`));
@@ -324,6 +333,16 @@ describe("AssetDetailPage", () => {
         },
       },
     ));
+  });
+
+  it("asks for the principal to be confirmed only once the bond has matured", async () => {
+    mocks.assetClass = "bond";
+    render(<AssetDetailPage />);
+
+    // The schedule holds one matured principal and one far in the future.
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm principal received" }));
+    const dialog = screen.getByRole("dialog", { name: "Confirm principal received" });
+    expect(within(dialog).getByLabelText("Date received")).toHaveValue("2020-01-01");
   });
 
   it("records a past coupon as historical without a settlement account", async () => {

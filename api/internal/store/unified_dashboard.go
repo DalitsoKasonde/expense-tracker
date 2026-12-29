@@ -27,6 +27,15 @@ type DashboardAsset struct {
 	HasPosition         bool    `json:"hasPosition"`
 }
 
+// DashboardRedemption is a matured bond whose principal nobody has confirmed.
+type DashboardRedemption struct {
+	AssetID      string `json:"assetId"`
+	Name         string `json:"name"`
+	Currency     string `json:"currency"`
+	AmountMinor  int64  `json:"amountMinor"`
+	MaturityDate string `json:"maturityDate"`
+}
+
 type UnifiedDashboard struct {
 	AsOfDate         string                    `json:"asOfDate"`
 	Currency         string                    `json:"currency"`
@@ -55,28 +64,22 @@ type UnifiedDashboard struct {
 	// record is kept up, not when the form was last used: backfilling old days
 	// must not hide that the last week is still empty.
 	LastEntryDate *string `json:"lastEntryDate"`
+	// RedemptionsDue covers every currency: a dollar bond needs confirming even
+	// when the dashboard is being read in kwacha.
+	RedemptionsDue []DashboardRedemption `json:"redemptionsDue"`
 }
 
 type UnifiedDashboardStore struct {
-	db    *pgxpool.Pool
-	bonds *BondStore
+	db *pgxpool.Pool
 }
 
-func NewUnifiedDashboardStore(db *pgxpool.Pool, bonds *BondStore) *UnifiedDashboardStore {
-	return &UnifiedDashboardStore{
-		db:    db,
-		bonds: bonds,
-	}
+func NewUnifiedDashboardStore(db *pgxpool.Pool) *UnifiedDashboardStore {
+	return &UnifiedDashboardStore{db: db}
 }
 
 func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string, asOf time.Time) (UnifiedDashboard, error) {
 	if currency == "" {
 		currency = "ZMW"
-	}
-	if s.bonds != nil {
-		if err := s.bonds.PostDueCashflows(ctx, userID, asOf); err != nil {
-			return UnifiedDashboard{}, err
-		}
 	}
 
 	// Initialise the slices so an account/asset-less user serialises as [] rather
@@ -87,12 +90,13 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 		Currency:        currency,
 		AccountBalances: []DashboardAccountBalance{},
 		Assets:          []DashboardAsset{},
+		RedemptionsDue:  []DashboardRedemption{},
 	}
 
-	// Rows the system posts by itself (due bond coupons, source 'adjustment')
-	// arrive without the person doing anything, so they say nothing about
-	// whether the record is being kept up. Future-dated rows are ignored for
-	// the same reason.
+	// Rows the system posted by itself (bond payments before they had to be
+	// confirmed, source 'adjustment') arrived without the person doing anything,
+	// so they say nothing about whether the record is being kept up.
+	// Future-dated rows are ignored for the same reason.
 	if err := s.db.QueryRow(ctx, `
 		select max(transaction_date)::text
 		from transactions
@@ -294,6 +298,31 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 		dashboard.InvestmentValue += item.CurrentValueMinor
 	}
 	if err := assetRows.Err(); err != nil {
+		return UnifiedDashboard{}, err
+	}
+
+	redemptionRows, err := s.db.Query(ctx, `
+		select a.id, a.name, a.currency, bc.net_amount_minor, bc.scheduled_date::text
+		from bond_cashflows bc
+		join assets a on a.id = bc.asset_id
+		where a.user_id = $1
+		  and bc.event_type = 'principal_redemption'
+		  and bc.status = 'projected'
+		  and bc.scheduled_date <= $2
+		order by bc.scheduled_date asc, a.name asc
+	`, userID, asOf.Format(dateLayout))
+	if err != nil {
+		return UnifiedDashboard{}, err
+	}
+	defer redemptionRows.Close()
+	for redemptionRows.Next() {
+		var item DashboardRedemption
+		if err := redemptionRows.Scan(&item.AssetID, &item.Name, &item.Currency, &item.AmountMinor, &item.MaturityDate); err != nil {
+			return UnifiedDashboard{}, err
+		}
+		dashboard.RedemptionsDue = append(dashboard.RedemptionsDue, item)
+	}
+	if err := redemptionRows.Err(); err != nil {
 		return UnifiedDashboard{}, err
 	}
 

@@ -83,7 +83,7 @@ func NewServer(cfg config.Config, db *pgxpool.Pool) *Server {
 		savingsGroups:    store.NewSavingsGroupStore(db),
 		savingsPockets:   store.NewSavingsPocketStore(db),
 		bonds:            bondStore,
-		unifiedDashboard: store.NewUnifiedDashboardStore(db, bondStore),
+		unifiedDashboard: store.NewUnifiedDashboardStore(db),
 		idempotencyKeys:  store.NewIdempotencyKeyStore(db),
 		admin:            store.NewAdminStore(db),
 		feedback:         store.NewFeedbackStore(db),
@@ -284,6 +284,7 @@ func (s *Server) registerRoutes(router chi.Router) {
 		protected.Post("/v1/bonds/{assetId}/purchases", s.addBondPurchase)
 		protected.Get("/v1/bonds/{assetId}/projection", s.getBondProjection)
 		protected.Post("/v1/bonds/{assetId}/cashflows/{cashflowId}/confirm", s.confirmBondCoupon)
+		protected.Post("/v1/bonds/{assetId}/redemption/confirm", s.confirmBondRedemption)
 
 		// Sync
 		protected.Get("/v1/sync/status", s.syncStatus)

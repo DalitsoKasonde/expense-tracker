@@ -6,12 +6,14 @@ import Link from "next/link";
 import type { Crumb } from "@/components/ui";
 import {
   Breadcrumbs,
+  Button,
   ConfirmationDialog,
   FormDialog,
   LoadingSkeleton,
   PageHeader,
   PageShell,
 } from "@/components/ui";
+import { ConfirmRedemptionDialog } from "@/components/investments/confirm-redemption-dialog";
 import { StockHeaderActions, StockManageBar, StockSummary } from "@/components/investments/stock-overview";
 import { useApiCall } from "@/lib/client-api";
 import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
@@ -31,6 +33,7 @@ import { isSpendableAccount } from "@/lib/spendable-accounts";
 
 type BondCashflowProjection = {
   id: string;
+  cashAccountId?: string;
   eventType: string;
   disposition: string;
   scheduledDate: string;
@@ -175,6 +178,7 @@ export default function AssetDetailPage() {
     valuationDate: today(),
   });
   const [confirmingCashflowId, setConfirmingCashflowId] = useState("");
+  const [redemption, setRedemption] = useState<BondCashflowProjection | null>(null);
   const [couponError, setCouponError] = useState("");
   const [couponForm, setCouponForm] = useState({
     grossAmount: "",
@@ -484,6 +488,18 @@ export default function AssetDetailPage() {
       setCouponError(error instanceof Error ? error.message : "Failed to confirm coupon");
     } finally {
       setSavingAction(false);
+    }
+  }
+
+  async function redemptionConfirmed() {
+    setRedemption(null);
+    setActionStatus("Principal received and recorded.");
+    reload();
+    try {
+      setProjection(await apiCallRef.current<BondProjection>(`/v1/bonds/${assetId}/projection`));
+    } catch {
+      // The receipt is saved; only this refresh failed, so do not report it as lost.
+      setActionStatus("Principal received and recorded. Reload to see the updated schedule.");
     }
   }
 
@@ -979,6 +995,9 @@ export default function AssetDetailPage() {
                           Confirm coupon
                         </button>
                       ) : null}
+                      {cashflow.eventType === "principal_redemption" && cashflow.status === "projected" && cashflow.scheduledDate <= today() ? (
+                        <Button className="mt-2" onClick={() => setRedemption(cashflow)}>Confirm principal received</Button>
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -1342,6 +1361,20 @@ export default function AssetDetailPage() {
             </div>
           </div>
         </FormDialog>
+
+        {redemption ? (
+          <ConfirmRedemptionDialog
+            assetId={assetId}
+            bondName={asset.name}
+            currency={asset.currency}
+            amountMinor={redemption.netAmountMinor}
+            maturityDate={redemption.scheduledDate}
+            scheduledAccountId={redemption.cashAccountId ?? ""}
+            accounts={cashAccounts}
+            onConfirmed={() => void redemptionConfirmed()}
+            onClose={() => setRedemption(null)}
+          />
+        ) : null}
 
         <FormDialog
           open={Boolean(confirmingCashflowId)}
