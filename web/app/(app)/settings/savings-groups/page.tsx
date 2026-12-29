@@ -1,9 +1,11 @@
 "use client";
 
 import { useApiCall } from "@/lib/client-api";
+import { ApiRequestError } from "@/lib/api-error";
+import { newIdempotencyKey } from "@/lib/idempotency";
 import { formatMoney } from "@/lib/format-money";
 import { useUserCurrency } from "@/lib/use-user-currency";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmationDialog, FormDialog } from "@/components/ui/dialogs";
 import { spendableAccounts } from "@/lib/spendable-accounts";
 import { localDate } from "@/lib/date-terms";
@@ -63,6 +65,10 @@ export default function SavingsGroupsSettingsPage() {
     cycleEnd: localDate(),
     note: "",
   });
+
+  // One for each group until its share-out is known to be recorded. A lost reply
+  // looks like a failure, and closing the form first must not make a retry new.
+  const shareoutKeys = useRef<Record<string, string>>({});
 
   const cashAccounts = useMemo(() => spendableAccounts(accounts), [accounts]);
   const shareoutGroups = useMemo(() => groups.filter((group) => group.isShareoutGroup), [groups]);
@@ -134,9 +140,12 @@ export default function SavingsGroupsSettingsPage() {
     event.preventDefault();
     setSaving(true);
     setStatus("");
+    const groupId = shareout.groupId;
+    shareoutKeys.current[groupId] ??= newIdempotencyKey();
     try {
-      await apiCall(`/v1/savings-groups/${shareout.groupId}/shareout`, {
+      await apiCall(`/v1/savings-groups/${groupId}/shareout`, {
         method: "POST",
+        headers: { "X-Idempotency-Key": shareoutKeys.current[groupId] },
         body: {
           cashAccountId: payoutAccountId,
           payoutMinor: toMinor(shareout.payout),
@@ -145,11 +154,17 @@ export default function SavingsGroupsSettingsPage() {
           currency: selectedShareoutGroup?.currency,
         },
       });
+      delete shareoutKeys.current[groupId];
       resetShareoutForm();
       await loadData();
       setStatus("Share-out recorded and cycle rolled forward.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Failed to close cycle");
+      if (error instanceof ApiRequestError && error.status === 409) {
+        // The earlier attempt did go through: show it, and let the next be new.
+        delete shareoutKeys.current[groupId];
+        await loadData().catch(() => undefined);
+      }
     } finally {
       setSaving(false);
     }
@@ -386,6 +401,9 @@ export default function SavingsGroupsSettingsPage() {
                 </option>
               ))}
             </select>
+            {selectedShareoutGroup && payoutAccounts.length === 0 ? (
+              <span className="muted">This group is in {selectedShareoutGroup.currency}. Add an account in {selectedShareoutGroup.currency} first.</span>
+            ) : null}
           </div>
           <div className="splitFields">
             <div className="field">

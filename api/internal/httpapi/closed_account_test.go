@@ -2,10 +2,14 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
 
 // Each records money in an account, then asks for a change that would alter it.
@@ -135,6 +139,55 @@ func TestAShareOutGoesToAnOpenAccountInItsCurrencyOnce(t *testing.T) {
 		t.Errorf("answers = %d and %d, want one recorded and one refused", first, second)
 	}
 	l.wantBalance(wallet, 5_100)
+}
+
+// A reply lost on a weak connection leaves the form open, and pressing the button
+// again sends the same share-out after the cycle has already rolled forward.
+func TestAShareOutSentAgainIsRecordedOnce(t *testing.T) {
+	l := newLedger(t)
+	wallet := l.account("Airtel", "cash", 5_000)
+	group := l.id(l.send("POST", "/v1/savings-groups", "", map[string]any{
+		"name": "Chilimba", "currency": "ZMW", "isShareoutGroup": true, "cycleStart": "2026-01-01", "cycleLengthMonths": 12,
+	}), http.StatusCreated)
+	send := func(key string, payout int, end string) *httptest.ResponseRecorder {
+		return l.send("POST", "/v1/savings-groups/"+group+"/shareout", key, map[string]any{
+			"cashAccountId": wallet, "payoutMinor": payout, "cycleEnd": end, "currency": "ZMW",
+		})
+	}
+	event := func(response *httptest.ResponseRecorder) string {
+		t.Helper()
+		var result store.SavingsGroupCloseResult
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != http.StatusCreated || result.Group.ID != group || len(result.Transactions) != 1 {
+			t.Fatalf("%d %s (%v)", response.Code, response.Body, err)
+		}
+		return result.OriginEventID
+	}
+	first := event(send("one", 600, "2026-11-30"))
+	if again := event(send("one", 600, "2026-11-30")); again != first {
+		t.Errorf("sent again it became another share-out, %s and %s", first, again)
+	}
+	if response := send("one", 700, "2026-11-30"); response.Code != http.StatusConflict {
+		t.Errorf("changed and sent again: %d %s", response.Code, response.Body)
+	}
+	l.wantBalance(wallet, 5_600)
+
+	// The cycle does not move when it ends the day before it starts, so only the
+	// key tells these apart from a second share-out.
+	answers := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { answers <- send("two", 40, "2026-11-30") }()
+	}
+	if a, b := event(<-answers), event(<-answers); a != b || a == first {
+		t.Errorf("recorded as %s and %s", a, b)
+	}
+	l.wantBalance(wallet, 5_640)
+
+	// One that was refused can be corrected and sent with the same key.
+	if response := send("three", -1, "2026-11-30"); response.Code != http.StatusBadRequest {
+		t.Errorf("negative payout: %d", response.Code)
+	}
+	event(send("three", 60, "2026-11-30"))
+	l.wantBalance(wallet, 5_700)
 }
 
 func TestBorrowingIsRefusedWhenTheLoansOwnAccountIsClosed(t *testing.T) {

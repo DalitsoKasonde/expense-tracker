@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -46,6 +47,9 @@ type CloseSavingsGroupInput struct {
 	CycleEnd      string `json:"cycleEnd"`
 	Note          string `json:"note"`
 	Currency      string `json:"currency"`
+	// Names one share-out, so that sending it again after a lost reply does not
+	// record it again. Older versions of the app send none.
+	IdempotencyKey string `json:"-"`
 }
 
 type UpdateSavingsGroupInput struct {
@@ -276,7 +280,23 @@ func (s *SavingsGroupStore) CloseCycle(ctx context.Context, userID string, input
 		return SavingsGroupCloseResult{}, err
 	}
 	defer tx.Rollback(ctx)
-	// Sent twice, the second waits here and then finds the cycle already closed.
+	keys := NewIdempotencyKeyStore(s.db)
+	if input.IdempotencyKey != "" {
+		recorded, err := keys.ClaimWithTx(ctx, tx, userID, input.IdempotencyKey, input)
+		if err != nil {
+			return SavingsGroupCloseResult{}, err
+		}
+		if recorded != nil {
+			var result SavingsGroupCloseResult
+			if err := json.Unmarshal(recorded.Response, &result); err != nil {
+				return SavingsGroupCloseResult{}, err
+			}
+			result.Group = group
+			return result, s.decorate(ctx, &result.Group)
+		}
+	}
+	// Without a key, one sent twice at once waits here and then finds the cycle
+	// already closed.
 	var stillOpen bool
 	if err := tx.QueryRow(ctx, `
 		select cycle_start = $3::date from savings_groups where id = $1 and user_id = $2 for update
@@ -372,6 +392,23 @@ func (s *SavingsGroupStore) CloseCycle(ctx context.Context, userID string, input
 		return SavingsGroupCloseResult{}, err
 	}
 
+	result := SavingsGroupCloseResult{
+		OriginEventID:       originEventID,
+		ContributedMinor:    contributed,
+		PayoutMinor:         input.PayoutMinor,
+		RealizedResultMinor: resultMinor,
+		Transactions:        created,
+	}
+	if input.IdempotencyKey != "" {
+		response, err := json.Marshal(result)
+		if err != nil {
+			return SavingsGroupCloseResult{}, err
+		}
+		if err := keys.StoreWithTx(ctx, tx, userID, input.IdempotencyKey, input, response); err != nil {
+			return SavingsGroupCloseResult{}, err
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return SavingsGroupCloseResult{}, err
 	}
@@ -384,14 +421,8 @@ func (s *SavingsGroupStore) CloseCycle(ctx context.Context, userID string, input
 		return SavingsGroupCloseResult{}, err
 	}
 
-	return SavingsGroupCloseResult{
-		OriginEventID:       originEventID,
-		ContributedMinor:    contributed,
-		PayoutMinor:         input.PayoutMinor,
-		RealizedResultMinor: resultMinor,
-		Transactions:        created,
-		Group:               updated,
-	}, nil
+	result.Group = updated
+	return result, nil
 }
 
 // Delete removes a savings group and the savings account created with it. It is

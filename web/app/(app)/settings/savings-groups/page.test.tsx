@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiRequestError } from "@/lib/api-error";
 import SavingsGroupsSettingsPage from "./page";
 
 const mocks = vi.hoisted(() => ({ apiCall: vi.fn() }));
@@ -59,8 +60,60 @@ describe("savings group settings", () => {
     expect(await within(dialog).findByText("this cycle has already been shared out")).toBeInTheDocument();
     expect(mocks.apiCall).toHaveBeenCalledWith("/v1/savings-groups/group-1/shareout", {
       method: "POST",
+      headers: { "X-Idempotency-Key": expect.stringMatching(/^entry:/) },
       body: expect.objectContaining({ cashAccountId: "dollars", payoutMinor: 26_000, currency: "USD" }),
     });
+  });
+
+  it("sends a share-out again under the same key until it is known to be recorded", async () => {
+    const answers: Array<Error | null> = [new Error("Could not reach the API"), new Error("Could not reach the API"), new ApiRequestError("already recorded", 409), null, null];
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path === "/v1/savings-groups") return Promise.resolve([group()]);
+      if (path === "/v1/accounts") return Promise.resolve([{ id: "kwacha", name: "Airtel", accountType: "mobile_money", accountClass: "asset", currency: "ZMW" }]);
+      const answer = answers.shift();
+      return answer ? Promise.reject(answer) : Promise.resolve({});
+    });
+    const keys = () => mocks.apiCall.mock.calls.filter(([path]) => path.endsWith("/shareout")).map(([, options]) => options.headers["X-Idempotency-Key"]);
+    render(<SavingsGroupsSettingsPage />);
+    const open = await screen.findByRole("button", { name: "Record share-out" });
+    await waitFor(() => expect(open).toBeEnabled());
+    const send = async (count: number) => {
+      const dialog = screen.getByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("Net payout"), { target: { value: "260" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Record share-out" }));
+      await waitFor(() => expect(keys()).toHaveLength(count));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Saving..." })).toBeNull());
+    };
+
+    fireEvent.click(open);
+    await send(1);
+    await screen.findAllByText("Could not reach the API");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(open);
+    await send(2);
+    await screen.findAllByText("Could not reach the API");
+    await send(3);
+    await screen.findAllByText("already recorded");
+    await send(4);
+    await screen.findByText("Share-out recorded and cycle rolled forward.");
+    fireEvent.click(open);
+    await send(5);
+
+    const [first, second, third, fourth, fifth] = keys();
+    expect([second, third]).toEqual([first, first]);
+    expect(new Set([first, fourth, fifth]).size).toBe(3);
+  });
+
+  it("says which currency is missing when no account can take the share-out", async () => {
+    mocks.apiCall.mockImplementation((path: string) => Promise.resolve(path === "/v1/savings-groups"
+      ? [group({ currency: "USD" })]
+      : [{ id: "kwacha", name: "Airtel", accountType: "mobile_money", accountClass: "asset", currency: "ZMW" }]));
+    render(<SavingsGroupsSettingsPage />);
+    const open = await screen.findByRole("button", { name: "Record share-out" });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+
+    expect(screen.getByText("This group is in USD. Add an account in USD first.")).toBeInTheDocument();
   });
 
   it("deletes a group that has no savings recorded", async () => {
