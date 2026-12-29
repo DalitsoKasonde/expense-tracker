@@ -652,9 +652,10 @@ export default function AssetDetailPage() {
           source: usesMarketQuote ? "mansa_market" : "manual",
         },
       });
-      // The next value is for today again, not for the day this one was.
-      setValuationForm((current) => ({ ...current, valuationDate: today(), dateChosen: false }));
       await refreshHolding();
+      // The next value starts afresh, for today. Only once all of this worked: a
+      // retry has to save the same value for the same day.
+      setValuationForm((current) => ({ ...current, currentValue: "", valuationDate: today(), dateChosen: false }));
       setEquityDialog(null);
       setActionStatus("Valuation updated.");
     } catch (error) {

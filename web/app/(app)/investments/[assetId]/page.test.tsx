@@ -307,8 +307,11 @@ describe("AssetDetailPage", () => {
     expect(saved()[1].valuationDate > "2026-09-04").toBe(true);
   });
 
-  it("dates the next value today after one was saved for another day", async () => {
-    mocks.apiCall.mockImplementation((path: string) => Promise.resolve(path === "/v1/assets/asset-1/holding"
+  it("dates the next value today only once the last one is saved and shown", async () => {
+    let online = true;
+    mocks.apiCall.mockImplementation((path: string) => path === "/v1/assets/asset-1/holding" && !online
+      ? Promise.reject(new Error("No connection"))
+      : Promise.resolve(path === "/v1/assets/asset-1/holding"
       ? { quantity: 10, totalCost: 10_000, avgCostBasis: 1_000, unrealizedPnl: 0, currentValueMinor: 11_000, lots: [] }
       : path === "/v1/market-data/luse" ? { stocks: [], updatedAt: "", sourceName: "", sourceUrl: "" } : []));
     render(<AssetDetailPage />);
@@ -316,11 +319,17 @@ describe("AssetDetailPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Update current value" }));
     fireEvent.change(screen.getByLabelText("Current value (ZMW)"), { target: { value: "150" } });
     fireEvent.change(screen.getByLabelText("Value on"), { target: { value: "2026-03-01" } });
+    online = false;
+    fireEvent.click(screen.getByRole("button", { name: "Update value" }));
+    await screen.findAllByText("No connection");
+    expect(screen.getByLabelText("Value on")).toHaveValue("2026-03-01");
+    online = true;
     fireEvent.click(screen.getByRole("button", { name: "Update value" }));
     await screen.findByText("Valuation updated.");
 
     fireEvent.click(screen.getByRole("button", { name: "Update current value" }));
     expect(screen.getByLabelText("Value on")).not.toHaveValue("2026-03-01");
+    expect(screen.getByLabelText("Current value (ZMW)")).toHaveValue(null);
   });
 
   it("keeps a half-filled form when entries sync in the background", async () => {
