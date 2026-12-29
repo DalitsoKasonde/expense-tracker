@@ -45,6 +45,7 @@ type Server struct {
 	idempotencyKeys  *store.IdempotencyKeyStore
 	admin            *store.AdminStore
 	feedback         *store.FeedbackStore
+	planning         *store.PlanningStore
 	authTokens       *store.AuthTokenStore
 	loginPins        *store.LoginPINStore
 	invitations      *store.InvitationStore
@@ -87,6 +88,7 @@ func NewServer(cfg config.Config, db *pgxpool.Pool) *Server {
 		idempotencyKeys:  store.NewIdempotencyKeyStore(db),
 		admin:            store.NewAdminStore(db),
 		feedback:         store.NewFeedbackStore(db),
+		planning:         store.NewPlanningStore(db),
 		authTokens:       store.NewAuthTokenStore(db),
 		loginPins:        store.NewLoginPINStore(db),
 		invitations:      store.NewInvitationStore(db),
@@ -186,6 +188,8 @@ func (s *Server) registerRoutes(router chi.Router) {
 		protected.Post("/v1/user/email/verify", s.sendVerificationEmail)
 		protected.Get("/v1/user/emails", s.listEmailDeliveries)
 		protected.Post("/v1/reports/email", s.emailReport)
+
+		s.registerPlanningRoutes(protected)
 
 		// Accounts
 		protected.Get("/v1/accounts", s.listAccounts)
