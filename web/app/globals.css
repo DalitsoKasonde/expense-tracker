@@ -3735,6 +3735,8 @@ a.card:hover {
 .boardCard.is-over { box-shadow: 0 -3px 0 0 var(--highlight); }
 
 .planMenu {
+  /* Clear of the bar and the Add button along the bottom of a phone. */
+  scroll-margin: 80px 0 160px;
   position: absolute;
   z-index: 30;
   top: calc(100% + 4px);

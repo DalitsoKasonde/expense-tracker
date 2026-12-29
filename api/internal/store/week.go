@@ -174,8 +174,9 @@ func (s *PlanningStore) KeepHabit(ctx context.Context, userID, id, date, day str
 // subtasks of a task that is already done. It goes with taskSelect.
 const stillWanted = `coalesce(parent.status, '') <> 'done' and coalesce(project.status, 'active') = 'active'`
 
-// plannedDays counts the fourteen days up to today. Days gone by keep what was
-// planned for them; today's count is of what Today shows.
+// plannedDays counts the fourteen days up to today. Work that was put away
+// before it was finished was not missed, but what was finished still counts.
+// Today's count is of what Today shows.
 func (s *PlanningStore) plannedDays(ctx context.Context, userID, date string) ([]PlannedDay, error) {
 	return collect[PlannedDay](ctx, s.db, `
 		with days as (
@@ -186,7 +187,7 @@ func (s *PlanningStore) plannedDays(ctx context.Context, userID, date string) ([
 		  left join tasks parent on parent.id = t.parent_id
 		  left join projects project on project.id = coalesce(parent.project_id, t.project_id)
 		  where t.user_id = $1 and t.focus_date between $2::date - 13 and $2::date
-		    and (t.focus_date < $2::date or (`+stillWanted+`))
+		    and ((t.focus_date < $2::date and t.status = 'done') or (`+stillWanted+`))
 		  union all
 		  select slip.day, false
 		  from task_slips slip join tasks t on t.id = slip.task_id

@@ -256,12 +256,15 @@ export function scoreOf(days: PlannedDay[]): Score {
   return { ...score, percent: planned ? (done === planned ? 100 : Math.min(99, Math.round((done / planned) * 100))) : null };
 }
 
-/** How the seven days up to today went, and how that compares with the seven before. */
+/** How the seven days up to today went, and whether they are going better than the week before. */
 export function weekScore(days: PlannedDay[]): Score & { change: string } {
   const now = scoreOf(days.slice(-7));
-  const before = scoreOf(days.slice(0, -7));
-  if (now.percent === null || before.percent === null) return { ...now, change: "" };
-  const points = now.percent - before.percent;
+  // Today is not over, so every morning would look like a fall. The six days
+  // that are over are compared with the same six a week before.
+  const { percent: lately } = scoreOf(days.slice(-7, -1));
+  const { percent: before } = scoreOf(days.slice(-14, -8));
+  if (lately === null || before === null) return { ...now, change: "" };
+  const points = lately - before;
   const size = `${Math.abs(points)} ${Math.abs(points) === 1 ? "point" : "points"}`;
   return { ...now, change: points ? `${size} ${points > 0 ? "up" : "down"} on last week` : "the same as last week" };
 }

@@ -29,8 +29,10 @@ export function CheckCircle({ label, done: isDone, stamp, className, onChange }:
       aria-checked={done}
       aria-label={label}
       className={cn("taskCheck", className)}
-      disabled={sending}
+      // Not `disabled`, which would take the keyboard away from it.
+      aria-disabled={sending}
       onClick={async () => {
+        if (sent.current) return;
         sent.current = true;
         setSending(true);
         setAsked(!done);

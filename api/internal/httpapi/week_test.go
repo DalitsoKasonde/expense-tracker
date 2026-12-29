@@ -145,6 +145,25 @@ func TestAMissedDayStaysMissedWhenTheTaskIsMovedOn(t *testing.T) {
 	check("deleted", map[string]string{"2026-12-02": "0/0"})
 }
 
+func TestWorkPutAwayIsNotMissed(t *testing.T) {
+	l := newLedger(t)
+	l.on("2026-12-01")
+	trip := l.plan("projects", fields{"name": "Trip"})
+	parent := l.plan("tasks", fields{"title": "Pack"})
+	l.plan("tasks", fields{"title": "Bags", "parentId": parent, "focusDate": "2026-12-01"})
+	l.plan("tasks", fields{"title": "Book", "projectId": trip, "focusDate": "2026-12-01"})
+	l.plan("tasks", fields{"title": "Pay", "projectId": trip, "focusDate": "2026-12-01", "status": "done"})
+	l.on("2026-12-02")
+	if day := l.day("2026-12-01"); day.TasksDone != 1 || day.TasksPlanned != 3 {
+		t.Errorf("while it was wanted: %+v", day)
+	}
+	l.send("PATCH", "/v1/projects/"+trip, "", fields{"status": "on_hold"})
+	l.send("PATCH", "/v1/tasks/"+parent, "", fields{"status": "done"})
+	if day := l.day("2026-12-01"); day.TasksDone != 1 || day.TasksPlanned != 1 {
+		t.Errorf("after it was put away: %+v", day)
+	}
+}
+
 func TestTheWeekAheadPutsEachTaskOnOneDay(t *testing.T) {
 	l := newLedger(t)
 	l.on("2026-12-28")

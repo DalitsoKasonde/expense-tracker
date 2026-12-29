@@ -14,7 +14,8 @@ function Menu({ title, places }: { title: string; places: Place[] }) {
 
   useEffect(() => {
     if (!open) return;
-    root.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    root.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    root.current?.querySelector('[role="menu"]')?.scrollIntoView?.({ block: "nearest" });
     const onPointer = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", onPointer);
     return () => document.removeEventListener("pointerdown", onPointer);
@@ -77,9 +78,9 @@ export function MoveMenu({ task, up, down, onMove }: {
 }
 
 /** To another day of the week ahead, or off every day. */
-export function DayMenu({ task, days, onMove }: { task: Task; days: string[]; onMove: (day: string | null) => void }) {
+export function DayMenu({ task, days, today, onMove }: { task: Task; days: string[]; today: string; onMove: (day: string | null) => void }) {
   const places: Place[] = days.map((day) => ({
-    name: dayName(day, days[0], "long"), note: day === task.focusDate ? "Now" : dayAndMonth(day), disabled: day === task.focusDate, go: () => onMove(day),
+    name: dayName(day, today, "long"), note: day === task.focusDate ? "Now" : dayAndMonth(day), disabled: day === task.focusDate, go: () => onMove(day),
   }));
   if (task.focusDate) places.push({ name: "No day", go: () => onMove(null) });
   return <Menu title={task.title} places={places} />;

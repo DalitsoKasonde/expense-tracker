@@ -65,6 +65,8 @@ async function send(call: Call, id: string, draft: Draft): Promise<void> {
     await call(path, { method: "PATCH", body: { ...draft.fields, ...from } });
   } catch (error) {
     if (!(error instanceof ApiRequestError)) throw error;
+    // A week cannot be deleted, so the server is not one that knows of it.
+    if (error.status === 404 && kind === "week") throw error;
     // Deleted on another device. A note was words; anything else goes with them.
     if (error.status === 404 && kind !== "note") return settle(id, draft, null);
     if (error.status === 404) {

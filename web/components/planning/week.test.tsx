@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HabitsPage from "@/app/(app)/habits/page";
 import TodayPage from "@/app/(app)/today/page";
 import WeekPage from "@/app/(app)/week/page";
@@ -33,6 +33,7 @@ let write: (path: string, body: Record<string, unknown>) => unknown;
 const writes = () => mocks.apiCall.mock.calls.filter(([, call]) => call?.method).map(([path, call]) => [call.method, path, call.body]);
 
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(`${today}T10:00:00Z`) });
   installTestStorage();
   setDeviceUser("me");
   mocks.path = "/week";
@@ -48,16 +49,18 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); this.dispatchEvent(new Event("close")); };
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe("Week", () => {
   it("says how the seven days went", async () => {
     const days = blankDays();
-    Object.assign(days[2], { tasksPlanned: 2, tasksDone: 1 });
+    Object.assign(days[1], { tasksPlanned: 2, tasksDone: 1 });
     Object.assign(days[12], { tasksPlanned: 2, tasksDone: 2, habitsDue: 1 });
     Object.assign(days[13], { tasksPlanned: 1, habitsDue: 1, habitsKept: 1 });
     answers["/v1/week"] = week({ days });
     render(<WeekPage />);
     expect(await screen.findByRole("heading", { level: 1, name: "60% of what you planned" })).toBeInTheDocument();
-    expect(screen.getByText("Tasks and habits over seven days, 10 points up on last week.")).toBeInTheDocument();
+    expect(screen.getByText("Tasks and habits over seven days, 17 points up on last week.")).toBeInTheDocument();
     expect(screen.getByText("Today: 0 of 1 task, 1 of 1 habit.")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Tasks finished" })).toHaveAttribute("aria-valuenow", "2");
     expect(screen.getByText(/1,585\.00/)).toBeInTheDocument();
@@ -161,6 +164,7 @@ describe("Week", () => {
 });
 
 describe("Habits", () => {
+  const yesterday = "2026-12-28";
   const habit = (id: string, days: string, streak = 0): Habit => ({ id, name: id, streak, days: [...days].map((day) => day === "x") });
 
   it("corrects any day, and says how today stands", async () => {
@@ -174,6 +178,56 @@ describe("Habits", () => {
       ["POST", "/v1/habits/Walk/days", { date: "2026-12-25", kept: true }],
       ["POST", "/v1/habits/Walk/days", { date: today, kept: false }],
     ]));
+  });
+
+  it("does not take a copy from yesterday for today", async () => {
+    const old = { date: yesterday, habits: [habit("Walk", "......x")] };
+    answers["/v1/habits"] = old;
+    const { unmount } = render(<HabitsPage />);
+    // Its last day is named for what it is, so what is tapped is what changes.
+    expect(await screen.findByRole("checkbox", { name: "Walk, Monday 28 December" })).toBeChecked();
+    expect(screen.queryByText(/kept today/i)).not.toBeInTheDocument();
+    unmount();
+    answers["/v1/today"] = { date: yesterday, focus: [], overdue: [task("late", { dueDate: "2026-12-01" })], dueToday: [], earlier: [], hasMoreTasks: false, projects: [], notes: [], habits: old.habits, days: blankDays() };
+    render(<TodayPage />);
+    expect(await screen.findByText(/from Monday 28 December/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Walk" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: 'Do "late" today' }));
+    await waitFor(() => expect(writes()).toEqual([["PATCH", "/v1/tasks/late", { focusDate: today }]]));
+  });
+
+  it("asks again when the day changes while it is open", async () => {
+    answers["/v1/habits"] = { date: today, habits: [habit("Walk", "......x")] };
+    render(<HabitsPage />);
+    expect(await screen.findByRole("checkbox", { name: "Walk, today" })).toBeChecked();
+    answers["/v1/habits"] = { date: "2026-12-30", habits: [habit("Walk", ".....x.")] };
+    vi.setSystemTime(new Date("2026-12-29T22:01:00Z"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+    expect(screen.getByRole("checkbox", { name: "Walk, today" })).not.toBeChecked();
+  });
+
+  it("adds the next one after the last was saved without saying so", async () => {
+    answers["/v1/habits"] = { date: today, habits: [] };
+    const taken = new Map<string, unknown>();
+    mocks.apiCall.mockImplementation(async (path: string, call?: { method?: string; body: { name: string }; headers: Record<string, string> }) => {
+      if (!call?.method) return answers[path];
+      const key = call.headers["X-Idempotency-Key"];
+      if (!taken.has(key)) { taken.set(key, call.body.name); if (taken.size === 1) throw new Error("answer lost"); return {}; }
+      if (taken.get(key) !== call.body.name) throw new ApiRequestError("this was already saved, before you changed it", 409);
+      return {};
+    });
+    render(<HabitsPage />);
+    const box = await screen.findByLabelText("Add a habit");
+    const add = async (name: string, says: string) => {
+      fireEvent.change(box, { target: { value: name } });
+      fireEvent.submit(box);
+      if (says) await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(says));
+      else await waitFor(() => expect(box).toHaveValue(""));
+    };
+    await add("Read", "offline");
+    await add("Read ten pages", "already saved");
+    await add("Read ten pages", "");
+    expect([...taken.values()]).toEqual(["Read", "Read ten pages"]);
   });
 
   it("keeps the second tick while the first one's answer arrives", async () => {

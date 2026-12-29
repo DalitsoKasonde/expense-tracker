@@ -15,7 +15,7 @@ export function WeekBars({ days, today }: { days: PlannedDay[]; today: string })
   );
 }
 
-export function TodayScore({ days }: { days: PlannedDay[] }) {
-  const today = days.at(-1);
-  return today ? <p className="text-xs text-on-surface-soft">Today: {dayScore(today)}.</p> : null;
+export function TodayScore({ days, today }: { days: PlannedDay[]; today: string }) {
+  const day = days.find(({ date }) => date === today);
+  return day ? <p className="text-xs text-on-surface-soft">Today: {dayScore(day)}.</p> : null;
 }

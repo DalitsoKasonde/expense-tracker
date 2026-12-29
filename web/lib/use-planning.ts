@@ -4,6 +4,7 @@ import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiRequestError } from "./api-error";
 import { useApiCall } from "./client-api";
+import { planningDate } from "./planning";
 import { notifyPlanningChanged, usePlanningChanged } from "./planning-bus";
 
 /** What to tell someone whose change was not saved. The API's own refusals say why. */
@@ -72,6 +73,32 @@ export function usePlan<T>(path: string | null, { keepPrevious = false, keepCopy
   const current = state.path === path;
   const data = current || (keepPrevious && path) ? state.data : null;
   return { data, error: current && !data ? state.error : null, loading: !data && !(current && state.error), reload, replace };
+}
+
+/**
+ * Today's date, for a page showing an answer made on `date`.
+ *
+ * The two differ when the page was left open past midnight, or opened on a copy
+ * kept from yesterday. Until a newer answer comes, what that one calls today is
+ * another day, and a tick meant for today must not land on it.
+ */
+export function usePlanningDay(date: string | undefined, reload: () => Promise<void>) {
+  const [day, setDay] = useState(() => planningDate());
+  useEffect(() => {
+    const look = () => {
+      const now = planningDate();
+      setDay(now);
+      if (date && date !== now && document.visibilityState === "visible") void reload();
+    };
+    look();
+    const timer = window.setInterval(look, 60_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [date, reload]);
+  return day;
 }
 
 export type PlanRequest = { method: "POST" | "PATCH" | "DELETE"; body?: Record<string, string | number | boolean | null>; key?: string; /** Leaves the lists alone, for a caller about to open another page. */ quiet?: boolean };

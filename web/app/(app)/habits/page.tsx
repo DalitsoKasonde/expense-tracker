@@ -7,14 +7,15 @@ import { PlanAlert, PlanPage, PlanSkeleton } from "@/components/planning/plan-pa
 import { AsyncErrorState, Button, Input } from "@/components/ui";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { habitSummary, type HabitList } from "@/lib/planning";
-import { usePlan, usePlanChange } from "@/lib/use-planning";
+import { usePlan, usePlanChange, usePlanningDay } from "@/lib/use-planning";
 
 export default function HabitsPage() {
   const { data, error, loading, reload } = usePlan<HabitList>("/v1/habits");
   const { change, error: changeError } = usePlanChange();
+  const today = usePlanningDay(data?.date, reload);
 
   return (
-    <PlanPage title="Habits" subtitle={data?.habits.length ? `${habitSummary(data.habits)} Tap any day to correct it.` : "Small things worth repeating."}>
+    <PlanPage title="Habits" subtitle={data?.habits.length ? `${data.date === today ? `${habitSummary(data.habits)} ` : ""}Tap any day to correct it.` : "Small things worth repeating."}>
       <PlanAlert message={changeError} />
       {loading ? <PlanSkeleton /> : null}
       {error ? <AsyncErrorState title="We couldn't load your habits" description="They are safe. Check your connection and try again." onRetry={() => void reload()} /> : null}
@@ -25,7 +26,7 @@ export default function HabitsPage() {
           <p>Start with one, small enough to keep on a bad day. You tick it on Today.</p>
         </div>
       ) : null}
-      {data?.habits.length ? <HabitTable data={data} change={change} /> : null}
+      {data?.habits.length ? <HabitTable data={data} today={today} change={change} /> : null}
       {data ? <AddHabit /> : null}
     </PlanPage>
   );
@@ -41,9 +42,12 @@ function AddHabit() {
       className="grid max-w-xl gap-3"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (saving || !(await change("/v1/habits", { method: "POST", key: key.current, body: { name } })).saved) return;
-        setName("");
-        key.current = newIdempotencyKey();
+        if (saving) return;
+        const answer = await change("/v1/habits", { method: "POST", key: key.current, body: { name } });
+        // Refused, the key may belong to a habit whose answer was lost. Only one
+        // that never got through may be tried again under it.
+        if (answer.saved || answer.refused) key.current = newIdempotencyKey();
+        if (answer.saved) setName("");
       }}
     >
       <PlanAlert message={error} />

@@ -86,13 +86,15 @@ it("knows a week by its Monday", () => {
 });
 
 it("compares a week only with one that had a plan, and never rounds up to all of it", () => {
-  const days = (before: [number, number], now: [number, number]): PlannedDay[] => Array.from({ length: 14 }, (_, index) => {
-    const [tasksDone, tasksPlanned] = index === 0 ? before : index === 13 ? now : [0, 0];
+  const days = (before: [number, number], now: [number, number], unfinished: [number, number] = [0, 0]): PlannedDay[] => Array.from({ length: 14 }, (_, index) => {
+    const [tasksDone, tasksPlanned] = index === 0 ? before : index === 12 ? now : index === 13 ? unfinished : [0, 0];
     return { date: "", tasksDone, tasksPlanned, habitsKept: 0, habitsDue: 0 };
   });
   expect(weekScore(days([0, 0], [1, 2]))).toMatchObject({ percent: 50, change: "" });
   expect(weekScore(days([1, 2], [0, 0]))).toMatchObject({ percent: null, change: "" });
   expect(weekScore(days([51, 100], [1, 2]))).toMatchObject({ percent: 50, change: "1 point down on last week" });
   expect(weekScore(days([1, 2], [2, 4]))).toMatchObject({ change: "the same as last week" });
+  // A day that has only begun is not a fall.
+  expect(weekScore(days([2, 2], [2, 2], [0, 2]))).toMatchObject({ percent: 50, change: "the same as last week" });
   expect(weekScore(days([0, 0], [299, 300]))).toMatchObject({ percent: 99 });
 });

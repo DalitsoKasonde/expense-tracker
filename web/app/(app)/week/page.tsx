@@ -9,11 +9,12 @@ import { WeekWords } from "@/components/planning/week-review";
 import { AsyncErrorState, Money } from "@/components/ui";
 import { useEntriesChanged } from "@/lib/entries-bus";
 import { mondayOf, weekScore, type Week } from "@/lib/planning";
-import { usePlan, usePlanChange } from "@/lib/use-planning";
+import { usePlan, usePlanChange, usePlanningDay } from "@/lib/use-planning";
 
 export default function WeekPage() {
   const { data: week, error, loading, reload } = usePlan<Week>("/v1/week");
   const { change, error: changeError } = usePlanChange();
+  const today = usePlanningDay(week?.date, reload);
   // Something bought while this is open is part of the week too.
   useEntriesChanged(reload);
   const score = week ? weekScore(week.days) : null;
@@ -30,17 +31,17 @@ export default function WeekPage() {
         <>
           <div className="weekColumns">
             <section className="card grid content-start gap-3" aria-label="The last seven days">
-              <WeekBars days={week.days} today={week.date} />
-              <TodayScore days={week.days} />
+              <WeekBars days={week.days} today={today} />
+              <TodayScore days={week.days} today={today} />
             </section>
             <div className="grid grid-cols-1 content-start gap-5">
               <Count label="Tasks finished" done={score.tasksDone} total={score.tasksPlanned} />
               <Count label="Habits kept" done={score.habitsKept} total={score.habitsDue} />
               <p className="weekCount"><span>Spent, from Money</span><Money amountMinor={week.spent} currency={week.currency} /></p>
-              <Suspense><Words today={week.date} /></Suspense>
+              <Suspense><Words today={today} /></Suspense>
             </div>
           </div>
-          <WeekAhead week={week} change={change} />
+          <WeekAhead week={week} today={today} change={change} />
         </>
       ) : null}
     </PlanPage>

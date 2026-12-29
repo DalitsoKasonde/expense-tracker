@@ -31,7 +31,7 @@ export function HabitTicks({ habits, today, change }: { habits: Habit[]; today: 
 }
 
 /** The last seven days of every habit. Any of them can be corrected. */
-export function HabitTable({ data, change }: { data: HabitList; change: Change }) {
+export function HabitTable({ data, today, change }: { data: HabitList; today: string; change: Change }) {
   const [renaming, setRenaming] = useState<Habit | null>(null);
   const [removing, setRemoving] = useState<Habit | null>(null);
   const removal = usePlanChange();
@@ -41,7 +41,7 @@ export function HabitTable({ data, change }: { data: HabitList; change: Change }
     <div className="card habitTable">
       <div className="habitRow habitHead" aria-hidden="true">
         <span />
-        <span className="habitDays">{days.map((day) => <span key={day}>{dayName(day, data.date)}</span>)}</span>
+        <span className="habitDays">{days.map((day) => <span key={day}>{dayName(day, today)}</span>)}</span>
         <span className="habitStreak">In a row</span>
         <span />
       </div>
@@ -51,9 +51,9 @@ export function HabitTable({ data, change }: { data: HabitList; change: Change }
             <button type="button" className="planTitleLink habitName" aria-label={`Rename "${habit.name}"`} onClick={() => setRenaming(habit)}>{habit.name}</button>
             <div className="habitDays">
               {days.map((day, index) => (
-                <span key={day} className={day === data.date ? "is-today" : undefined}>
-                  <CheckCircle className="habitDay" label={`${habit.name}, ${day === data.date ? "today" : longDate(day)}`} done={habit.days[index]} stamp={habit} onChange={(kept) => keep(change, habit, day, kept)} />
-                  <span className="habitDayName" aria-hidden="true">{dayName(day, data.date)}</span>
+                <span key={day} className={day === today ? "is-today" : undefined}>
+                  <CheckCircle className="habitDay" label={`${habit.name}, ${day === today ? "today" : longDate(day)}`} done={habit.days[index]} stamp={habit} onChange={(kept) => keep(change, habit, day, kept)} />
+                  <span className="habitDayName" aria-hidden="true">{dayName(day, today)}</span>
                 </span>
               ))}
             </div>
