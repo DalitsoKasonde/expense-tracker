@@ -29,6 +29,8 @@ func writePlanningError(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "this no longer exists", http.StatusNotFound)
 	case errors.Is(err, store.ErrNoteChanged):
 		http.Error(w, "this note was changed somewhere else since you opened it", http.StatusConflict)
+	case errors.Is(err, store.ErrTaskChanged):
+		http.Error(w, "this task was changed somewhere else since you opened it", http.StatusConflict)
 	case errors.Is(err, store.ErrIdempotencyKeyReused):
 		http.Error(w, "this was already saved, before you changed it", http.StatusConflict)
 	case errors.As(err, &validation):

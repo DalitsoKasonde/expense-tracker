@@ -58,7 +58,7 @@ describe("the note editor", () => {
 
   const open = async (id: string | null = "n1") => {
     const onCreated = vi.fn();
-    const view = render(<NoteEditor id={id} onCreated={onCreated} onDeleted={() => {}} />);
+    const view = render(<NoteEditor id={id} newKey="k1" onCreated={onCreated} onDeleted={() => {}} />);
     await screen.findByLabelText("Note");
     return { ...view, onCreated };
   };
@@ -82,14 +82,14 @@ describe("the note editor", () => {
     type("Note", "Gown");
     await pass();
     expect(onCreated).not.toHaveBeenCalled();
-    expect(readDraft("note:new")?.fields).toEqual({ body: "Gown" });
+    expect(readDraft("note:new:k1")?.fields).toEqual({ body: "Gown" });
     api.reach = "yes";
     type("Note", "Gown and hood");
     await pass();
     expect(Object.values(api.notes)).toHaveLength(1);
     expect(api.notes.n1.body).toBe("Gown and hood");
     expect(onCreated).toHaveBeenCalledWith("n1");
-    expect(readDraft("note:new")).toBeNull();
+    expect(readDraft("note:new:k1")).toBeNull();
   });
 
   it("does not take a save whose answer was lost for another device", async () => {
@@ -122,7 +122,7 @@ describe("the note editor", () => {
 
   it("asks before replacing words kept from before another device's edit", async () => {
     const api = server({ n1: note("n1", "Clinic", "From the laptop", 5) });
-    writeDraft("note:n1", { fields: { body: "From the bus" }, version: 4 });
+    writeDraft("note:n1", { fields: { body: "From the bus" }, version: 4, at: 1 });
     await open();
     await pass();
     expect(screen.getByRole("alertdialog")).toHaveTextContent("From the laptop");
@@ -178,6 +178,44 @@ describe("the note editor", () => {
     expect(screen.getByLabelText("Note")).toHaveValue("Half a sen");
   });
 
+  it("does not pull someone back to a new note they left while it was saving", async () => {
+    const api = server();
+    const { onCreated, unmount } = await open(null);
+    type("Note", "On my way out");
+    unmount();
+    await pass();
+    expect(api.notes.n1.body).toBe("On my way out");
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(readDraft("note:new:k1")).toBeNull();
+  });
+
+  it("does not give the page the note's address once a link elsewhere is followed", async () => {
+    server();
+    const { onCreated } = await open(null);
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "#tasks";
+    type("Note", "On my way out");
+    fireEvent.click(link);
+    await pass();
+    link.remove();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it("keeps the later words under the note's name when only its first save gets through", async () => {
+    const api = server();
+    await open(null);
+    api.reach = "answer lost";
+    type("Note", "Gown");
+    await pass();
+    api.reach = "yes";
+    const answer = mocks.apiCall.getMockImplementation()!;
+    mocks.apiCall.mockImplementation((path: string, call?: Call) => (call?.method === "PATCH" ? Promise.reject(new Error("unreachable")) : answer(path, call)));
+    type("Note", "Gown and hood");
+    await pass();
+    expect(readDraft("note:n1")).toMatchObject({ fields: { body: "Gown and hood" }, version: 1 });
+    expect(readDraft("note:new:k1")).toBeNull();
+  });
+
   it("does not save a new note that was typed and rubbed out", async () => {
     const api = server();
     await open(null);
@@ -185,6 +223,6 @@ describe("the note editor", () => {
     type("Note", "");
     await pass();
     expect(api.writes).toEqual([]);
-    expect(readDraft("note:new")).toBeNull();
+    expect(readDraft("note:new:k1")).toBeNull();
   });
 });

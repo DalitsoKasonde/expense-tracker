@@ -9,13 +9,13 @@ import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { ApiRequestError } from "@/lib/api-error";
 import { planningDate, type Project, type Task } from "@/lib/planning";
 
-const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), path: "/today", router: { push: vi.fn(), replace: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), path: "/today", query: "", router: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { accessToken: "t", user: { id: "me", name: "Dalitso K" } }, status: "authenticated" }) }));
-vi.mock("next/navigation", () => ({ usePathname: () => mocks.path, useRouter: () => mocks.router, useParams: () => ({ id: "x1" }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.path, useRouter: () => mocks.router, useParams: () => ({ id: "x1" }), useSearchParams: () => new URLSearchParams(mocks.query) }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 vi.mock("@/lib/use-unified-dashboard", () => ({ useUnifiedDashboard: () => ({ data: { cashBalance: 1_248_000, expenseToday: 18_500, currency: "ZMW", lastEntryDate: null }, loading: false, error: null, reload: () => {} }) }));
 // The entry form has tests of its own; what matters here is when it is open.
-vi.mock("@/components/add-entry-dialog", () => ({ AddEntryDialog: ({ open, tabs }: { open: boolean; tabs: React.ReactNode }) => (open ? <div data-testid="expense">{tabs}</div> : null) }));
+vi.mock("@/components/add-entry-dialog", () => ({ AddEntryDialog: ({ open, aside, tabs }: { open: boolean; aside?: boolean; tabs: React.ReactNode }) => (open && !aside ? <div data-testid="expense">{tabs}</div> : null) }));
 
 const today = planningDate();
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -186,5 +186,22 @@ describe("Add", () => {
     await waitFor(() => expect(writes()).toHaveLength(2));
     const keys = mocks.apiCall.mock.calls.filter(([, call]) => call?.method).map(([, call]) => call.headers["X-Idempotency-Key"]);
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("keeps what was typed while another tab is looked at", async () => {
+    render(<QuickAddButton className="" label="Add" initialTab="task">+</QuickAddButton>);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Buy ink" } });
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Rail" } });
+    fireEvent.click(screen.getByRole("button", { name: "Expense" }));
+    fireEvent.click(screen.getByRole("button", { name: "Task" }));
+    expect(screen.getByLabelText("Task")).toHaveValue("Buy ink");
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    expect(screen.getByLabelText("Note")).toHaveValue("Rail");
+    // Finished with, it starts afresh.
+    fireEvent.click(within(screen.getByLabelText("Note").closest("form")!).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByLabelText("Task")).toHaveValue("");
   });
 });

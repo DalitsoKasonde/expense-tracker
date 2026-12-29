@@ -113,9 +113,11 @@ type AddEntryDialogProps = {
   initialCounterpartyName?: string;
   /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
   tabs?: ReactNode;
+  /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
+  aside?: boolean;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -177,9 +179,10 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    const showing = open && !aside;
+    if (showing && !dialog.open) dialog.showModal();
+    if (!showing && dialog.open) dialog.close();
+  }, [open, aside]);
 
   useEffect(() => {
     if (!open || !session?.accessToken) {

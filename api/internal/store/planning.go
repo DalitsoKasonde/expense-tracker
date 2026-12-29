@@ -131,6 +131,12 @@ type TaskInput struct {
 	Status    *string   `json:"status,omitempty"`
 	DueDate   Clearable `json:"dueDate,omitzero"`
 	FocusDate Clearable `json:"focusDate,omitzero"`
+	// Only when changing: the words as they were when the person began typing
+	// over them. It stops one device from silently replacing another's.
+	TypedOver struct {
+		Title   *string `json:"title,omitempty"`
+		Details *string `json:"details,omitempty"`
+	} `json:"typedOver,omitzero"`
 }
 
 type NoteInput struct {
@@ -147,6 +153,9 @@ var errEmptyNote = invalid("write a title or some text first")
 
 // ErrNoteChanged means a note was edited elsewhere since it was opened.
 var ErrNoteChanged = errors.New("note was changed elsewhere")
+
+// ErrTaskChanged means a task's words were edited elsewhere since typing began.
+var ErrTaskChanged = errors.New("task was changed elsewhere")
 
 // visible is false for text that would look empty, including characters that
 // take no space.
@@ -172,6 +181,19 @@ func checkText(label string, value *string, limit int, required bool) error {
 		return invalid("%s must be %d characters or fewer", label, limit)
 	}
 	return nil
+}
+
+// checkTyped is for a name that is saved while it is being typed. It has to say
+// something, but the space just typed after a word is kept: taken away, the next
+// word would join on to the last.
+func checkTyped(label string, value *string, limit int) error {
+	if value == nil {
+		return nil
+	}
+	if !visible(*value) {
+		return invalid("%s is required", label)
+	}
+	return checkText(label, value, limit, false)
 }
 
 func checkDate(label string, field Clearable) error {
@@ -221,7 +243,7 @@ func (input *ProjectInput) check() error {
 
 func (input *TaskInput) check() error {
 	return errors.Join(
-		checkText("title", input.Title, 300, true),
+		checkTyped("title", input.Title, 300),
 		checkText("details", input.Details, 10_000, false),
 		checkChoice("status", input.Status, "todo", "doing", "done"),
 		checkDate("dueDate", input.DueDate),
@@ -460,6 +482,8 @@ func (s *PlanningStore) CreateTask(ctx context.Context, tx pgx.Tx, userID string
 	if err := input.check(); err != nil {
 		return "", err
 	}
+	// Written in one go, so what surrounds it was not meant.
+	*input.Title = strings.TrimSpace(*input.Title)
 	if input.ParentID.set() {
 		var isSubtask bool
 		err := tx.QueryRow(ctx, `
@@ -496,8 +520,18 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id string, input
 	if err := input.check(); err != nil {
 		return TaskDetail{}, err
 	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	defer tx.Rollback(ctx)
+	// Filing a task locks its project, which deleting that project has locked
+	// already while it waits for the task.
+	if err := lockBoard(ctx, tx, userID); err != nil {
+		return TaskDetail{}, err
+	}
 	// A task that changes column or project joins the end of the new one.
-	tag, err := s.db.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		update tasks
 		set title = coalesce($3, title), details = coalesce($4, details),
 		    project_id = case when $5::text is null then project_id else nullif($5, '')::uuid end,
@@ -508,15 +542,20 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id string, input
 		    position = case when coalesce($6, status) = status and ($5::text is null or nullif($5, '')::uuid is not distinct from project_id) then position
 		                    else (select coalesce(max(o.position), 0) + 1 from tasks o where o.user_id = $1 and o.status = coalesce($6, tasks.status)) end,
 		    updated_at = now()
-		where user_id = $1 and id = $2
-	`, userID, id, input.Title, input.Details, input.ProjectID.value, input.Status, input.DueDate.value, input.FocusDate.value)
+		where user_id = $1 and id = $2 and ($9::text is null or title = $9) and ($10::text is null or details = $10)
+	`, userID, id, input.Title, input.Details, input.ProjectID.value, input.Status, input.DueDate.value, input.FocusDate.value,
+		input.TypedOver.Title, input.TypedOver.Details)
 	if err != nil {
 		return TaskDetail{}, planningError(err)
 	}
-	if tag.RowsAffected() == 0 {
-		return TaskDetail{}, ErrNotFound
+	if err := tx.Commit(ctx); err != nil {
+		return TaskDetail{}, err
 	}
-	return s.Task(ctx, userID, id)
+	task, err := s.Task(ctx, userID, id)
+	if err == nil && tag.RowsAffected() == 0 {
+		err = ErrTaskChanged
+	}
+	return task, err
 }
 
 func (s *PlanningStore) DeleteTask(ctx context.Context, userID, id string) error {

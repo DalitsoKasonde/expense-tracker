@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { GrowingTextarea } from "@/components/planning/growing-textarea";
+import { NoteConflict } from "@/components/planning/note-conflict";
 import { PlanAlert, PlanPage, PlanSkeleton } from "@/components/planning/plan-page";
 import { ProjectSelect } from "@/components/planning/project-select";
 import { SaveState } from "@/components/planning/save-state";
@@ -13,28 +14,20 @@ import { SwitchRow } from "@/components/planning/switch-row";
 import { TaskCheck } from "@/components/planning/task-row";
 import { AsyncErrorState, Button, buttonClass, ConfirmationDialog, EmptyState, Field, Input, PageShell } from "@/components/ui";
 import { isApiNotFound } from "@/lib/api-error";
-import { useApiCall } from "@/lib/client-api";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { notifyPlanningChanged } from "@/lib/planning-bus";
 import { planningDate, STATUS_LABELS, STATUSES, type TaskDetail } from "@/lib/planning";
-import { useAutosave } from "@/lib/use-autosave";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
+import { useSavedWords } from "@/lib/use-saved-words";
 
 export function TaskEditor({ id }: { id: string }) {
   const router = useRouter();
-  const apiCall = useApiCall();
   const { data: task, error, reload, replace } = usePlan<TaskDetail>(`/v1/tasks/${id}`);
   const { change, error: changeError } = usePlanChange();
   const removal = usePlanChange();
   const [deleting, setDeleting] = useState(false);
-  const words = useAutosave(() => `task:${id}`, async (fields) => {
-    // Shown before the typed copy is let go, or the old words would flash back.
-    replace(await apiCall<TaskDetail>(`/v1/tasks/${id}`, { method: "PATCH", body: fields }));
-    notifyPlanningChanged();
+  const words = useSavedWords<TaskDetail>({
+    draftId: `task:${id}`, path: `/v1/tasks/${id}`, record: task, wordsOf: ({ title, details }) => ({ title, details }), adopt: replace,
   });
-  const loaded = task !== null;
-  const { restore } = words;
-  useEffect(() => { if (loaded) restore(); }, [loaded, restore]);
 
   if (error) {
     return (
@@ -55,7 +48,16 @@ export function TaskEditor({ id }: { id: string }) {
   return (
     <PageShell className="planPage">
       <div className="taskColumns">
-        <div className="grid content-start gap-5">
+        <div className="grid grid-cols-1 content-start gap-5">
+          {words.conflict ? (
+            <NoteConflict
+              what="task"
+              mine={{ title: words.words.title, body: words.words.details }}
+              theirs={{ title: words.conflict.title, body: words.conflict.details, updatedAt: words.conflict.updatedAt }}
+              onUseMine={words.keepMine}
+              onUseTheirs={words.keepTheirs}
+            />
+          ) : null}
           <div className="grid gap-1">
             {isSubtask ? <p className="text-xs text-on-surface-soft">Part of <Link href={`/tasks/${task.parentId}` as Route} className="planLink">{task.parentTitle}</Link></p> : null}
             <h1 className="sr-only">{task.title}</h1>
@@ -63,18 +65,18 @@ export function TaskEditor({ id }: { id: string }) {
               aria-label="Title"
               className="titleField"
               maxLength={300}
-              value={words.draft.title ?? task.title}
+              value={words.words.title}
               // One line of meaning, however many it wraps to.
               onChange={(event) => words.edit({ title: event.target.value.replace(/\n+/g, " ") })}
               onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
               onBlur={() => void words.flush()}
             />
-            <SaveState state={words.state} error={words.error} saved="Saved" onRetry={() => void words.flush()} />
+            {words.conflict ? <p className="text-xs text-on-surface-soft">Not saved yet</p> : <SaveState state={words.state} error={words.error} saved="Saved" onRetry={() => void words.flush()} />}
           </div>
           <PlanAlert message={changeError} />
           <Field label="Details" className="taskDetails">
             {(props) => (
-              <GrowingTextarea {...props} maxLength={10_000} value={words.draft.details ?? task.details}
+              <GrowingTextarea {...props} maxLength={10_000} value={words.words.details}
                 onChange={(event) => words.edit({ details: event.target.value })} onBlur={() => void words.flush()} />
             )}
           </Field>

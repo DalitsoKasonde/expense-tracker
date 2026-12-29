@@ -39,20 +39,25 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   forToday?: boolean;
 }) {
   const [tab, setTab] = useState<QuickAddTab | null>(null);
+  // A form stays as it was left while another tab is looked at, until Add closes.
+  const [visited, setVisited] = useState<QuickAddTab[]>([]);
+  const show = (next: QuickAddTab) => { setTab(next); setVisited((now) => (tab ? [...now, next] : [next])); };
+  const kept = (form: QuickAddTab) => tab !== null && visited.includes(form);
   const { message, setMessage, dismiss, confirm } = useSavedMessage();
   const onToday = usePathname() === "/today";
-  const tabs = tab ? <Segmented label="What to add" options={TABS} value={tab} onChange={setTab} /> : null;
+  const tabs = tab ? <Segmented label="What to add" options={TABS} value={tab} onChange={show} /> : null;
   // Changing tab closes one dialog to open another. The browser reports that
   // close too, and only one from the tab still showing means "I am finished".
   const close = (from: QuickAddTab[]) => () => setTab((now) => (now && from.includes(now) ? null : now));
 
   return (
     <>
-      <button type="button" className={className} aria-label={label} onClick={() => setTab(initialTab)}>
+      <button type="button" className={className} aria-label={label} onClick={() => show(initialTab)}>
         {children}
       </button>
       <AddEntryDialog
-        open={tab === "expense"}
+        open={kept("expense")}
+        aside={tab !== "expense"}
         onClose={close(["expense"])}
         onSaved={(entry) => void confirm(entry)}
         initialEntryKind="expense_living"
@@ -61,8 +66,8 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
       <DialogBase open={tab === "task" || tab === "note"} title="Add" onClose={close(["task", "note"])}>
         <div className="grid gap-5">
           {tabs}
-          {tab === "task" ? <TaskForm projectId={projectId} forToday={forToday ?? onToday} onCancel={close(["task"])} onSaved={() => { setTab(null); setMessage("Task saved."); }} /> : null}
-          {tab === "note" ? <NoteForm projectId={projectId} onCancel={close(["note"])} onSaved={() => { setTab(null); setMessage("Note saved."); }} /> : null}
+          {kept("task") ? <TaskForm showing={tab === "task"} projectId={projectId} forToday={forToday ?? onToday} onCancel={close(["task"])} onSaved={() => { setTab(null); setMessage("Task saved."); }} /> : null}
+          {kept("note") ? <NoteForm showing={tab === "note"} projectId={projectId} onCancel={close(["note"])} onSaved={() => { setTab(null); setMessage("Note saved."); }} /> : null}
         </div>
       </DialogBase>
       <SavedToast message={message} onDismiss={dismiss} />
@@ -70,7 +75,7 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   );
 }
 
-type FormProps = { projectId: string; onCancel: () => void; onSaved: () => void };
+type FormProps = { showing: boolean; projectId: string; onCancel: () => void; onSaved: () => void };
 
 function FormEnd({ error, saving, label, onCancel }: { error: string; saving: boolean; label: string; onCancel: () => void }) {
   return (
@@ -84,12 +89,12 @@ function FormEnd({ error, saving, label, onCancel }: { error: string; saving: bo
   );
 }
 
-function TaskForm({ projectId, forToday, onCancel, onSaved }: FormProps & { forToday: boolean }) {
+function TaskForm({ showing, projectId, forToday, onCancel, onSaved }: FormProps & { forToday: boolean }) {
   const { change, error, saving } = usePlanChange();
   const [form, setForm] = useState({ title: "", dueDate: "", projectId, today: forToday });
   const key = useRef(newIdempotencyKey());
   const first = useRef<HTMLInputElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  useEffect(() => { if (showing) first.current?.focus(); }, [showing]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -102,7 +107,7 @@ function TaskForm({ projectId, forToday, onCancel, onSaved }: FormProps & { forT
   }
 
   return (
-    <form className="grid gap-5" onSubmit={submit}>
+    <form className={showing ? "grid gap-5" : "hidden"} onSubmit={submit}>
       <Field label="Task">
         {(props) => <Input {...props} ref={first} required maxLength={300} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />}
       </Field>
@@ -120,12 +125,12 @@ function TaskForm({ projectId, forToday, onCancel, onSaved }: FormProps & { forT
   );
 }
 
-function NoteForm({ projectId, onCancel, onSaved }: FormProps) {
+function NoteForm({ showing, projectId, onCancel, onSaved }: FormProps) {
   const { change, error, saving } = usePlanChange();
   const [form, setForm] = useState({ text: "", projectId });
   const key = useRef(newIdempotencyKey());
   const first = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  useEffect(() => { if (showing) first.current?.focus(); }, [showing]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -134,7 +139,7 @@ function NoteForm({ projectId, onCancel, onSaved }: FormProps) {
   }
 
   return (
-    <form className="grid gap-5" onSubmit={submit}>
+    <form className={showing ? "grid gap-5" : "hidden"} onSubmit={submit}>
       <Field label="Note" hint="The first line becomes its title.">
         {(props) => <Textarea {...props} ref={first} required rows={5} value={form.text} onChange={(event) => setForm({ ...form, text: event.target.value })} />}
       </Field>

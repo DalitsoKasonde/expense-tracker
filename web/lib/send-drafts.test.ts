@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiRequestError } from "./api-error";
+import { setDeviceUser } from "./device-user";
+import { allDrafts, holdDraft, letGoOfDrafts, readDraft, writeDraft, type Draft } from "./plan-drafts";
+import { hasDraftsToSend, sendDrafts } from "./send-drafts";
+import { installTestStorage } from "./test-storage";
+
+type Options = { method?: string; body?: Record<string, unknown>; headers?: Record<string, string> };
+const call = vi.fn<(path: string, options?: Options) => Promise<unknown>>();
+const send = () => sendDrafts(call as unknown as Parameters<typeof sendDrafts>[0], 100_000);
+const draft = (extra: Partial<Draft> = {}): Draft => ({ fields: { body: "Mine" }, at: 1, ...extra });
+const refuse = (status: number) => new ApiRequestError("no", status);
+
+describe("sending what was typed and left", () => {
+  beforeEach(() => {
+    installTestStorage();
+    setDeviceUser("me");
+    call.mockReset();
+  });
+
+  it("saves edits of notes and tasks from the version or words they were typed over", async () => {
+    writeDraft("note:n1", draft({ version: 3 }));
+    writeDraft("task:t1", draft({ fields: { title: "Call" }, base: { title: "Cal" } }));
+    call.mockResolvedValue({});
+    expect(await send()).toBe(true);
+    expect(call.mock.calls.map(([path, options]) => [path, options?.body])).toEqual([
+      ["/v1/notes/n1", { body: "Mine", version: 3 }], ["/v1/tasks/t1", { title: "Call", typedOver: { title: "Cal" } }],
+    ]);
+    expect(allDrafts()).toEqual({});
+  });
+
+  it("keeps two unsent new notes apart, each under its own key", async () => {
+    writeDraft("note:new:a", draft({ fields: { body: "One" }, projectId: "p" }));
+    writeDraft("note:new:b", draft({ fields: { title: "Two" } }));
+    call.mockImplementation(async (_, options) => ({ id: "x", ...options!.body }));
+    await send();
+    expect(call.mock.calls.map(([, options]) => [options?.headers?.["X-Idempotency-Key"], options?.body])).toEqual([
+      ["a", { title: "", body: "One", projectId: "p" }], ["b", { title: "Two", body: "", projectId: "" }],
+    ]);
+    expect(allDrafts()).toEqual({});
+  });
+
+  it("repeats a new note's first save word for word, then adds what came after", async () => {
+    writeDraft("note:new:a", draft({ fields: { body: "One two" }, first: { title: "", body: "One", projectId: "" }, projectId: "p" }));
+    call.mockResolvedValue({ id: "n1", title: "", body: "One", version: 1 });
+    await send();
+    expect(call.mock.calls.map(([path, options]) => [options?.method, path, options?.body])).toEqual([
+      ["POST", "/v1/notes", { title: "", body: "One", projectId: "" }],
+      ["PATCH", "/v1/notes/n1", { projectId: "p" }],
+      ["PATCH", "/v1/notes/n1", { title: "", body: "One two", version: 1 }],
+    ]);
+    expect(allDrafts()).toEqual({});
+  });
+
+  it("leaves another device's words alone, and leaves the choice to the person", async () => {
+    writeDraft("note:n1", draft({ version: 3 }));
+    call.mockImplementation(async (_, options) => { if (options?.method) throw refuse(409); return { body: "Theirs" }; });
+    await send();
+    expect(readDraft("note:n1")).toMatchObject({ fields: { body: "Mine" }, stuck: true });
+    expect(hasDraftsToSend()).toBe(false);
+  });
+
+  it("lets go of words that had been saved after all", async () => {
+    writeDraft("note:n1", draft({ version: 3 }));
+    call.mockImplementation(async (_, options) => { if (options?.method) throw refuse(409); return { body: "Mine" }; });
+    await send();
+    expect(allDrafts()).toEqual({});
+  });
+
+  it("keeps a note's words as a new note when it was deleted elsewhere, and drops a deleted task's", async () => {
+    writeDraft("note:n1", draft({ version: 3 }));
+    writeDraft("task:t1", draft({ fields: { title: "Call" } }));
+    call.mockRejectedValue(refuse(404));
+    await send();
+    expect(allDrafts()).toEqual({ "note:new:n1": draft() });
+  });
+
+  it("keeps everything while the server is out of reach, and asks it once", async () => {
+    writeDraft("note:n1", draft());
+    writeDraft("note:n2", draft());
+    call.mockRejectedValue(new Error("unreachable"));
+    expect(await send()).toBe(false);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(Object.keys(allDrafts())).toEqual(["note:n1", "note:n2"]);
+  });
+
+  it("leaves alone what is open, and what was typed a moment ago", async () => {
+    const editor = {};
+    writeDraft("note:n1", draft());
+    writeDraft("note:n2", draft({ at: 99_000 }));
+    holdDraft("note:n1", editor);
+    await send();
+    expect(call).not.toHaveBeenCalled();
+    letGoOfDrafts(editor);
+    call.mockResolvedValue({});
+    await send();
+    expect(Object.keys(allDrafts())).toEqual(["note:n2"]);
+  });
+
+  it("does not cross out words typed while it was sending", async () => {
+    writeDraft("note:n1", draft());
+    call.mockImplementation(async () => { writeDraft("note:n1", draft({ fields: { body: "Mine, more" }, at: 2 })); return {}; });
+    await send();
+    expect(readDraft("note:n1")?.fields).toEqual({ body: "Mine, more" });
+  });
+});
