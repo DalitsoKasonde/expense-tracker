@@ -108,7 +108,57 @@ it("puts money in, changes the target, and lets go", async () => {
   expect(field(/How much you need/)).toHaveValue("1000.29");
   type(/How much you need/, "900");
   fireEvent.click(screen.getByRole("button", { name: "Save target" }));
-  await waitFor(() => expect(writes().at(-1)).toMatchObject(["/v1/goal-savings/Flights", { method: "PATCH", body: { targetMinor: 90_000 } }]));
+  await waitFor(() => expect(writes().at(-1)).toMatchObject(["/v1/goal-savings/Flights", { method: "PATCH", body: { goalId: "g1", targetMinor: 90_000 } }]));
   fireEvent.click(screen.getByRole("button", { name: 'Take "Flights" off this goal' }));
-  await waitFor(() => expect(writes().at(-1)).toMatchObject(["/v1/goal-savings/Flights", { method: "DELETE" }]));
+  await waitFor(() => expect(writes().at(-1)).toMatchObject(["/v1/goal-savings/Flights?goalId=g1", { method: "DELETE" }]));
+});
+
+it("suggests the goal's name as it is now, and only for the first savings", async () => {
+  render(<GoalEditor id="g1" />);
+  const add = await screen.findByRole("button", { name: "Add savings" });
+  goal.name = "Ocean with Mum";
+  act(() => notifyEntriesChanged());
+  await waitFor(() => expect(screen.getAllByDisplayValue("Ocean with Mum").length).toBeGreaterThan(0));
+  fireEvent.click(add);
+  expect(field(/What it is for/)).toHaveValue("Ocean with Mum");
+  type(/How much you need/, "10");
+  // The goal answered next does not show the new savings yet.
+  fireEvent.click(screen.getByRole("button", { name: "Start saving" }));
+  await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Add savings" }));
+  expect(field(/What it is for/)).toHaveValue("");
+});
+
+it("leaves the next savings alone when a slow answer comes back", async () => {
+  goal.savings = [saving("Flights", 0, 100), saving("Hotel", 0, 200)];
+  render(<GoalEditor id="g1" />);
+  fireEvent.click(await screen.findByRole("button", { name: 'Change the target of "Flights"' }));
+  let answer: (value: unknown) => void = () => {};
+  mocks.apiCall.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "Save target" }));
+  act(() => document.querySelector<HTMLDialogElement>("dialog[open]")!.close());
+  fireEvent.click(screen.getByRole("button", { name: 'Change the target of "Hotel"' }));
+  await act(async () => answer(goal));
+  expect(field(/How much you need/)).toHaveValue("2.00");
+});
+
+it("goes back to starting new savings when the last free one is taken", async () => {
+  groups = [{ id: "Hotel", name: "Hotel", currency: "ZMW", isShareoutGroup: false, currentBalance: 0, targetMinor: 1 }];
+  render(<GoalEditor id="g1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add savings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "I already have some" }));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "Hotel" } });
+  groups = [];
+  refuse = new ApiRequestError("those savings are already part of another goal", 400);
+  fireEvent.click(screen.getByRole("button", { name: "Add to this goal" }));
+  expect(await screen.findByRole("button", { name: "Start saving" })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("already part of another goal");
+});
+
+it("never tells a screen reader that more than all of it is saved", async () => {
+  goal.savings = [saving("Flights", 150, 100)];
+  render(<GoalsPage />);
+  const bar = await screen.findByRole("progressbar", { name: "Ocean, saved in ZMW" });
+  expect(bar).toHaveAttribute("aria-valuenow", "100");
+  expect(bar).toHaveAttribute("aria-valuetext", "100%");
 });

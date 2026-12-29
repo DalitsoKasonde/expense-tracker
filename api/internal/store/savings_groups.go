@@ -106,12 +106,20 @@ func (s *SavingsGroupStore) ListByUser(ctx context.Context, userID string) ([]Sa
 		); err != nil {
 			return nil, err
 		}
-		if err := s.decorate(ctx, &group); err != nil {
-			return nil, err
-		}
 		groups = append(groups, group)
 	}
-	return groups, rows.Err()
+	// Decorating asks for a connection of its own, so this one goes back first:
+	// lists read at the same moment would otherwise wait on each other for ever.
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range groups {
+		if err := s.decorate(ctx, &groups[i]); err != nil {
+			return nil, err
+		}
+	}
+	return groups, nil
 }
 
 func (s *SavingsGroupStore) Create(ctx context.Context, userID string, input CreateSavingsGroupInput) (SavingsGroup, error) {
@@ -566,21 +574,7 @@ func (s *SavingsGroupStore) decorate(ctx context.Context, group *SavingsGroup) e
 
 // accountBalance is the balance of account a over the entries that
 // accountEntries joins to it, which are only those in the account's currency.
-const accountBalance = `(
-			coalesce(a.opening_balance, 0)::bigint
-			+ coalesce(sum(
-				case
-					when t.account_id = a.id then
-						case
-							when t.entry_kind in ('income_earned', 'income_borrowed', 'investment_income', 'investment_sell', 'bond_principal_redemption', 'savings_group_loan_repayment') then t.amount::bigint
-							when t.entry_kind in ('expense_living', 'expense_interest', 'expense_fee', 'saving_transfer', 'loan_receivable_advance', 'loan_receivable_repayment', 'investment_buy', 'investment_loss', 'debt_principal_payment') then -t.amount::bigint
-							else 0
-						end
-					when t.destination_account_id = a.id and t.entry_kind in ('saving_transfer', 'loan_receivable_advance', 'loan_receivable_repayment') then t.amount::bigint
-					else 0
-				end
-			), 0)
-		)::bigint`
+const accountBalance = `(coalesce(a.opening_balance, 0)::bigint + coalesce(sum(` + accountMovementSQL + `), 0))::bigint`
 
 const accountEntries = `left join transactions t
 			on t.user_id = a.user_id

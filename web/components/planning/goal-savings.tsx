@@ -34,10 +34,10 @@ export function GoalSavings({ goal, change }: { goal: GoalDetail; change: Change
                 <span className="text-xs text-on-surface-soft"><Saved {...one} /></span>
               </div>
               {one.targetMinor ? <Progress label={one.name} done={one.savedMinor} total={one.targetMinor} /> : null}
-              <div className="flex flex-wrap gap-x-5 gap-y-1">
-                <AddEntryButton className="planLink" initialEntryKind="saving_transfer" initialDestinationAccountId={one.accountId} label={`Put money in "${one.name}"`}>Put money in</AddEntryButton>
-                <button type="button" className="planLink" aria-label={`Change the target of "${one.name}"`} onClick={() => setAiming(one)}>{one.targetMinor ? "Change target" : "Set a target"}</button>
-                <button type="button" className="planLink is-quiet" aria-label={`Take "${one.name}" off this goal`} title="The money stays where it is" onClick={() => void change(`/v1/goal-savings/${one.id}`, { method: "DELETE" })}>Take off</button>
+              <div className="flex flex-wrap gap-x-5">
+                <AddEntryButton className="planLink min-h-10 sm:min-h-0" initialEntryKind="saving_transfer" initialDestinationAccountId={one.accountId} label={`Put money in "${one.name}"`}>Put money in</AddEntryButton>
+                <button type="button" className="planLink min-h-10 sm:min-h-0" aria-label={`Change the target of "${one.name}"`} onClick={() => setAiming(one)}>{one.targetMinor ? "Change target" : "Set a target"}</button>
+                <button type="button" className="planLink is-quiet min-h-10 sm:min-h-0" aria-label={`Take "${one.name}" off this goal`} title="The money stays where it is" onClick={() => void change(`/v1/goal-savings/${one.id}?goalId=${goal.id}`, { method: "DELETE" })}>Take off</button>
               </div>
             </li>
           ))}
@@ -49,27 +49,47 @@ export function GoalSavings({ goal, change }: { goal: GoalDetail; change: Change
         </div>
       )}
       <AddSavings open={adding} goal={goal} onClose={() => setAdding(false)} />
-      <ChangeTarget saving={aiming} onClose={() => setAiming(null)} />
+      <ChangeTarget goalId={goal.id} saving={aiming} onClose={() => setAiming(null)} />
     </section>
   );
 }
 
 type Group = { id: string; name: string; currency: string; isShareoutGroup: boolean; currentBalance: number; targetMinor: number | null; goalId?: string | null };
 
-function AddSavings({ open, goal, onClose }: { open: boolean; goal: GoalDetail; onClose: () => void }) {
-  const [opening, setOpening] = useState(0);
-  // Each opening is a form of its own, so a slow save from the last one cannot reach into it.
-  useEffect(() => (open ? () => setOpening((now) => now + 1) : undefined), [open]);
-  return <SavingsForm key={opening} open={open} goal={goal} onClose={onClose} />;
+/** Counts the openings of a dialog, so that each can be a form of its own, begun from what is true then. */
+function useOpening(open: boolean) {
+  const [state, setState] = useState({ open, count: 0 });
+  if (state.open !== open) setState({ open, count: state.count + (open ? 1 : 0) });
+  return state.count;
 }
 
-function SavingsForm({ open, goal, onClose }: { open: boolean; goal: GoalDetail; onClose: () => void }) {
+/** Whether this form is still the one showing, for an answer that comes back after it was closed and opened again. */
+function useShowing() {
+  const showing = useRef(true);
+  useEffect(() => {
+    showing.current = true;
+    return () => { showing.current = false; };
+  }, []);
+  return showing;
+}
+
+function AddSavings({ open, goal, onClose }: { open: boolean; goal: GoalDetail; onClose: () => void }) {
+  const opening = useOpening(open);
+  // The goal itself takes a moment to show what was just added.
+  const [added, setAdded] = useState(false);
+  return <SavingsForm key={opening} open={open} goal={goal} name={added || goal.savings?.length ? "" : goal.name} onAdded={() => setAdded(true)} onClose={onClose} />;
+}
+
+function SavingsForm({ open, goal, name, onAdded, onClose }: { open: boolean; goal: GoalDetail; name: string; onAdded: () => void; onClose: () => void }) {
+  const showing = useShowing();
   const { change, error, saving } = usePlanChange();
   const { currency } = useUserCurrency();
   const { data } = usePlan<Group[]>(open ? "/v1/savings-groups" : null);
   const free = (data ?? []).filter((group) => !group.isShareoutGroup && !group.goalId);
-  const [kind, setKind] = useState<"new" | "have">("new");
-  const [form, setForm] = useState({ name: goal.savings?.length ? "" : goal.name, target: "", saved: "", savingsId: "" });
+  const [picked, setPicked] = useState<"new" | "have">("new");
+  // The last free one can be taken while this is open.
+  const kind = free.length ? picked : "new";
+  const [form, setForm] = useState({ name, target: "", saved: "", savingsId: "" });
   const [problem, setProblem] = useState("");
   const key = useRef(newIdempotencyKey());
 
@@ -86,14 +106,15 @@ function SavingsForm({ open, goal, onClose }: { open: boolean; goal: GoalDetail;
     const answer = await change("/v1/goal-savings", { method: "POST", key: key.current, body });
     // Refused, the key may belong to savings whose answer was lost.
     if (answer.saved || answer.refused) key.current = newIdempotencyKey();
-    if (answer.saved) onClose();
+    if (answer.saved) onAdded();
+    if (answer.saved && showing.current) onClose();
   }
 
   return (
     <FormDialog open={open} title="Add savings" submitLabel={kind === "new" ? "Start saving" : "Add to this goal"} pending={saving} error={problem || error} onClose={onClose}
       onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div className="grid gap-4">
-        {free.length ? <Segmented label="Which savings" options={[{ value: "new", label: "Start new" }, { value: "have", label: "I already have some" }]} value={kind} onChange={setKind} /> : null}
+        {free.length ? <Segmented label="Which savings" options={[{ value: "new", label: "Start new" }, { value: "have", label: "I already have some" }]} value={kind} onChange={setPicked} /> : null}
         {kind === "new" ? (
           <>
             <Field label="What it is for">{(props) => <Input {...props} required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />}</Field>
@@ -118,21 +139,17 @@ function SavingsForm({ open, goal, onClose }: { open: boolean; goal: GoalDetail;
   );
 }
 
-function ChangeTarget({ saving, onClose }: { saving: GoalSaving | null; onClose: () => void }) {
-  const { change, error, saving: pending, clearError } = usePlanChange();
-  const [target, setTarget] = useState("");
+function ChangeTarget(props: { goalId: string; saving: GoalSaving | null; onClose: () => void }) {
+  return <TargetForm key={useOpening(props.saving !== null)} {...props} />;
+}
+
+function TargetForm({ goalId, saving, onClose }: { goalId: string; saving: GoalSaving | null; onClose: () => void }) {
+  const showing = useShowing();
+  const { change, error, saving: pending } = usePlanChange();
+  const minor = saving?.targetMinor;
+  // Whole and remainder apart, so the amount never passes through a fraction.
+  const [target, setTarget] = useState(minor ? `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}` : "");
   const [problem, setProblem] = useState("");
-  const current = useRef(saving);
-  current.current = saving;
-  const id = saving?.id;
-  useEffect(() => {
-    if (!id) return;
-    const minor = current.current?.targetMinor;
-    // Whole and remainder apart, so the amount never passes through a fraction.
-    setTarget(minor ? `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}` : "");
-    setProblem("");
-    clearError();
-  }, [clearError, id]);
 
   return (
     <FormDialog open={saving !== null} title={saving?.name ?? ""} submitLabel="Save target" pending={pending} error={problem || error} onClose={onClose}
@@ -141,7 +158,9 @@ function ChangeTarget({ saving, onClose }: { saving: GoalSaving | null; onClose:
         const targetMinor = parseAmountMinor(target);
         if (!targetMinor) return setProblem("Enter how much you need, such as 1500 or 1500.50.");
         setProblem("");
-        if (id && (await change(`/v1/goal-savings/${id}`, { method: "PATCH", body: { targetMinor } })).saved) onClose();
+        if (!saving) return;
+        const answer = await change(`/v1/goal-savings/${saving.id}`, { method: "PATCH", body: { goalId, targetMinor } });
+        if (answer.saved && showing.current) onClose();
       }}>
       <Field label={`How much you need (${saving?.currency ?? ""})`}>{(props) => <Input {...props} required inputMode="decimal" value={target} onChange={(event) => setTarget(event.target.value)} />}</Field>
     </FormDialog>

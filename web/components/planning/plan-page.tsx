@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { LoadingSkeleton, PageShell } from "@/components/ui";
+import { percentOf } from "@/lib/planning";
 
 /** The frame every planning page shares: its heading, one action, then the content. */
 export function PlanPage({ title, subtitle, eyebrow, action, children }: { title: string; subtitle?: string; eyebrow?: string; action?: ReactNode; children: ReactNode }) {
@@ -47,9 +48,10 @@ export function PlanSkeleton({ rows = 4 }: { rows?: number }) {
 }
 
 export function Progress({ done, total, label }: { done: number; total: number; label: string }) {
+  const shown = Math.min(total, Math.max(0, done));
   return (
-    <div className="planProgress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-      <span style={{ width: `${total ? Math.min(100, Math.max(0, (done / total) * 100)) : 0}%` }} />
+    <div className="planProgress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={shown} aria-valuetext={total ? `${percentOf(done, total)}%` : undefined}>
+      <span style={{ width: `${total ? (shown / total) * 100 : 0}%` }} />
     </div>
   );
 }

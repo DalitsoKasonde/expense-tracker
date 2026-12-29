@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
@@ -75,7 +77,7 @@ func TestAGoalShowsWhatIsSavedForIt(t *testing.T) {
 	}
 	l.send("DELETE", "/v1/transactions/"+entry, "", nil)
 	flights := made.Savings[0].ID
-	changed := answer[store.GoalDetail](l, l.send("PATCH", "/v1/goal-savings/"+flights, "", fields{"targetMinor": 80_000}), 200)
+	changed := answer[store.GoalDetail](l, l.send("PATCH", "/v1/goal-savings/"+flights, "", fields{"goalId": ocean, "targetMinor": 80_000}), 200)
 	if got := money(changed.Goal); got != "Flights ZMW 20000/80000, Hotel USD 0/50000" {
 		t.Errorf("after changing the target: %s", got)
 	}
@@ -87,7 +89,7 @@ func TestLettingGoOfSavingsKeepsTheMoney(t *testing.T) {
 	for _, name := range []string{"Deposit", "Fees"} {
 		l.attach(fields{"goalId": goal, "name": name, "targetMinor": 1_000, "alreadySavedMinor": 400}, 201)
 	}
-	if code := l.send("DELETE", "/v1/goal-savings/"+l.goal(goal).Savings[0].ID, "", nil).Code; code != 204 {
+	if code := l.send("DELETE", "/v1/goal-savings/"+l.goal(goal).Savings[0].ID+"?goalId="+goal, "", nil).Code; code != 204 {
 		t.Errorf("detach: %d", code)
 	}
 	if got := money(l.goal(goal).Goal); got != "Fees ZMW 400/1000" {
@@ -109,10 +111,13 @@ func TestSavingsThatCannotBeAttachedSayWhy(t *testing.T) {
 	l.attach(fields{"goalId": goal, "savingsId": savings.ID}, 201)
 	group := answer[store.SavingsGroup](l, l.send("POST", "/v1/savings-groups", "", fields{"name": "Village", "isShareoutGroup": true}), 201)
 	theirs, theirGoal := other.savingsGoal("Theirs", "ZMW", 1_000), other.plan("goals", fields{"name": "Theirs"})
+	closed := l.savingsGoal("Closed", "ZMW", 1_000)
+	l.closed(context.Background(), closed.AccountID)
 	const nobody = "00000000-0000-0000-0000-000000000000"
 	for name, body := range map[string]fields{
 		"on another goal":        {"goalId": second, "savingsId": savings.ID},
 		"a shared group":         {"goalId": goal, "savingsId": group.ID},
+		"a closed account":       {"goalId": goal, "savingsId": closed.ID},
 		"another person's money": {"goalId": goal, "savingsId": theirs.ID},
 		"another person's goal":  {"goalId": theirGoal, "name": "Mine", "targetMinor": 1},
 		"their goal, my money":   {"goalId": theirGoal, "savingsId": savings.ID},
@@ -133,16 +138,25 @@ func TestSavingsThatCannotBeAttachedSayWhy(t *testing.T) {
 	for _, request := range []struct {
 		method string
 		body   any
-	}{{"PATCH", fields{"targetMinor": 5}}, {"DELETE", nil}} {
-		if code := other.send(request.method, "/v1/goal-savings/"+savings.ID, "", request.body).Code; code != 404 {
+	}{{"PATCH", fields{"goalId": goal, "targetMinor": 5}}, {"DELETE", nil}} {
+		if code := other.send(request.method, "/v1/goal-savings/"+savings.ID+"?goalId="+goal, "", request.body).Code; code != 404 {
 			t.Errorf("another person's %s: %d", request.method, code)
 		}
 	}
-	if code := l.send("PATCH", "/v1/goal-savings/"+savings.ID, "", fields{"targetMinor": 0}).Code; code != 400 {
+	// An old screen names the goal the savings used to be on.
+	for _, request := range []struct {
+		method string
+		body   any
+	}{{"PATCH", fields{"goalId": second, "targetMinor": 5}}, {"DELETE", nil}} {
+		if code := l.send(request.method, "/v1/goal-savings/"+savings.ID+"?goalId="+second, "", request.body).Code; code != 404 {
+			t.Errorf("%s from another goal: %d", request.method, code)
+		}
+	}
+	if code := l.send("PATCH", "/v1/goal-savings/"+savings.ID, "", fields{"goalId": goal, "targetMinor": 0}).Code; code != 400 {
 		t.Errorf("a target of nothing: %d", code)
 	}
 	// Nothing refused left an account behind.
-	if groups := answer[[]store.SavingsGroup](l, l.send("GET", "/v1/savings-groups", "", nil), 200); len(groups) != 2 {
+	if groups := answer[[]store.SavingsGroup](l, l.send("GET", "/v1/savings-groups", "", nil), 200); len(groups) != 3 {
 		t.Errorf("savings = %+v", groups)
 	}
 	if got := money(l.goal(goal).Goal); got != "Deposit ZMW 0/1000" {
@@ -187,5 +201,49 @@ func TestDeletingAGoalWhileSavingsAreAttached(t *testing.T) {
 	}
 	if groups := answer[[]store.SavingsGroup](l, l.send("GET", "/v1/savings-groups", "", nil), 200); groups[0].GoalID != nil {
 		t.Errorf("part of a goal that is gone: %+v", groups[0])
+	}
+}
+
+func TestReadingSavingsGoalsManyTimesAtOnce(t *testing.T) {
+	l := newLedger(t)
+	for i := range 3 {
+		l.savingsGoal(fmt.Sprint("Savings ", i), "ZMW", 1_000)
+	}
+	// More readers than there are connections: each must finish with only one.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var wait sync.WaitGroup
+		for range 40 {
+			wait.Go(func() {
+				if code := l.send("GET", "/v1/savings-groups", "", nil).Code; code != 200 {
+					t.Errorf("list: %d", code)
+				}
+			})
+		}
+		wait.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the readers are waiting on each other")
+	}
+}
+
+func TestSavingsAgreeWithTheAccountForEveryKindOfEntry(t *testing.T) {
+	l := newLedger(t)
+	cash := l.account("Airtel Money", "mobile_money", 500_000)
+	saved := l.savingsGoal("Deposit", "ZMW", 1_000)
+	for _, kind := range []string{"saving_transfer", "debt_principal_payment"} {
+		if _, err := l.db.Exec(context.Background(), `
+			insert into transactions (user_id, transaction_date, entry_kind, amount, currency, account_id, destination_account_id, source)
+			select user_id, '2026-12-01', $1, 700, currency, $2, id, 'manual' from accounts where id = $3
+		`, kind, cash, saved.AccountID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := l.balance(saved.AccountID)
+	if got := answer[[]store.SavingsGroup](l, l.send("GET", "/v1/savings-groups", "", nil), 200)[0].CurrentBalance; got != want {
+		t.Errorf("savings show %d, the account %d", got, want)
 	}
 }

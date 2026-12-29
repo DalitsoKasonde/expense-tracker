@@ -31,6 +31,8 @@ type GoalSavingInput struct {
 }
 
 type GoalSavingChange struct {
+	// The goal it was seen on. It may have moved to another since.
+	GoalID      string `json:"goalId"`
 	TargetMinor *int64 `json:"targetMinor"`
 }
 
@@ -84,11 +86,12 @@ func (s *PlanningStore) CreateGoalSaving(ctx context.Context, tx pgx.Tx, userID,
 		if !IsID(*input.SavingsID) {
 			return "", invalid("those savings no longer exist")
 		}
-		var shared bool
-		var elsewhere bool
+		var shared, elsewhere, closed bool
 		err := tx.QueryRow(ctx, `
-			select id::text, is_shareout_group, coalesce(goal_id <> $3, false) from savings_groups where user_id = $1 and id = $2 for update
-		`, userID, input.SavingsID, goal).Scan(&id, &shared, &elsewhere)
+			select sg.id::text, sg.is_shareout_group, coalesce(sg.goal_id <> $3, false), a.archived_at is not null
+			from savings_groups sg join accounts a on a.id = sg.account_id and a.user_id = sg.user_id
+			where sg.user_id = $1 and sg.id = $2 for update of sg
+		`, userID, input.SavingsID, goal).Scan(&id, &shared, &elsewhere, &closed)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return "", invalid("those savings no longer exist")
@@ -98,6 +101,8 @@ func (s *PlanningStore) CreateGoalSaving(ctx context.Context, tx pgx.Tx, userID,
 			return "", invalid("a savings group is shared, so it cannot pay for one goal")
 		case elsewhere:
 			return "", invalid("those savings are already part of another goal")
+		case closed:
+			return "", invalid("the account those savings are in is closed")
 		}
 	} else {
 		if input.Name == nil {
@@ -138,13 +143,14 @@ func (s *PlanningStore) UpdateGoalSaving(ctx context.Context, userID, id string,
 	if err := checkTarget(input.TargetMinor); err != nil {
 		return GoalDetail{}, err
 	}
-	if err := s.change(ctx, `update savings_groups set target_minor = $3, updated_at = now() where user_id = $1 and id = $2 and goal_id is not null`, userID, id, input.TargetMinor); err != nil {
+	if err := s.change(ctx, `update savings_groups set target_minor = $3, updated_at = now() where user_id = $1 and id = $2 and goal_id::text = lower($4)`, userID, id, input.TargetMinor, input.GoalID); err != nil {
 		return GoalDetail{}, err
 	}
 	return s.GoalOfSaving(ctx, userID, id)
 }
 
-// DetachGoalSaving leaves the savings and their money as they are.
-func (s *PlanningStore) DetachGoalSaving(ctx context.Context, userID, id string) error {
-	return s.change(ctx, `update savings_groups set goal_id = null, updated_at = now() where user_id = $1 and id = $2`, userID, id)
+// DetachGoalSaving takes savings off that goal, leaving them and their money as
+// they are.
+func (s *PlanningStore) DetachGoalSaving(ctx context.Context, userID, id, goalID string) error {
+	return s.change(ctx, `update savings_groups set goal_id = null, updated_at = now() where user_id = $1 and id = $2 and goal_id::text = lower($3)`, userID, id, goalID)
 }
