@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Crumb } from "@/components/ui";
 import {
+  AsyncErrorState,
   Breadcrumbs,
   Button,
   ConfirmationDialog,
@@ -140,7 +141,7 @@ export default function AssetDetailPage() {
   const apiCall = useApiCall();
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
-  const { data, asset, loading, reload } = useAssetDashboard(assetId);
+  const { data, asset, loading, error: loadError, reload, retry } = useAssetDashboard(assetId);
   const [projection, setProjection] = useState<BondProjection | null>(null);
   const [holding, setHolding] = useState<AssetHolding | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -655,7 +656,11 @@ export default function AssetDetailPage() {
     return (
       <PageShell>
         <section className="workspaceStack">
-          <p className="muted">Asset not found.</p>
+          {loadError ? (
+            <AsyncErrorState title="We could not load this investment" description={loadError} onRetry={retry} />
+          ) : (
+            <p className="muted">Asset not found.</p>
+          )}
           <Link href="/investments" className="btn btn-ghost">
             Back
           </Link>

@@ -661,6 +661,7 @@ describe("AddEntryDialog remembering how you usually record", () => {
 
   beforeEach(() => {
     store.clear();
+    store.set("expenses.deviceUser", "me");
     Object.defineProperty(window, "localStorage", {
       configurable: true,
       value: {
@@ -681,7 +682,7 @@ describe("AddEntryDialog remembering how you usually record", () => {
   });
 
   it("preselects the account last used for that kind instead of the first one", async () => {
-    store.set("expenses.lastAccountByEntryKind", JSON.stringify({ expense_living: "airtel" }));
+    store.set("expenses.lastAccountByEntryKind:me", JSON.stringify({ expense_living: "airtel" }));
 
     render(<AddEntryDialog open onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "I spent money" }));
@@ -691,7 +692,7 @@ describe("AddEntryDialog remembering how you usually record", () => {
   });
 
   it("keeps the first account when the remembered one no longer exists", async () => {
-    store.set("expenses.lastAccountByEntryKind", JSON.stringify({ expense_living: "deleted-account" }));
+    store.set("expenses.lastAccountByEntryKind:me", JSON.stringify({ expense_living: "deleted-account" }));
 
     render(<AddEntryDialog open onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "I spent money" }));
@@ -707,19 +708,19 @@ describe("AddEntryDialog remembering how you usually record", () => {
     fireEvent.change(screen.getByLabelText(/Transaction fee/), { target: { value: "2.50" } });
 
     // Nothing is remembered from an abandoned attempt.
-    expect(store.get("expenses.recentFeesByAccount")).toBeUndefined();
+    expect(store.get("expenses.recentFeesByAccount:me")).toBeUndefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
 
-    await waitFor(() => expect(store.get("expenses.recentFeesByAccount")).toBeDefined());
-    expect(JSON.parse(store.get("expenses.recentFeesByAccount") as string)).toEqual({ cash: [250] });
-    expect(JSON.parse(store.get("expenses.lastAccountByEntryKind") as string)).toEqual({
+    await waitFor(() => expect(store.get("expenses.recentFeesByAccount:me")).toBeDefined());
+    expect(JSON.parse(store.get("expenses.recentFeesByAccount:me") as string)).toEqual({ cash: [250] });
+    expect(JSON.parse(store.get("expenses.lastAccountByEntryKind:me") as string)).toEqual({
       expense_living: "cash",
     });
   });
 
   it("offers a recent fee as a suggestion rather than filling it in", async () => {
-    store.set("expenses.recentFeesByAccount", JSON.stringify({ cash: [250] }));
+    store.set("expenses.recentFeesByAccount:me", JSON.stringify({ cash: [250] }));
 
     render(<AddEntryDialog open onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "I spent money" }));

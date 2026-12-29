@@ -1,14 +1,19 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useAssetDashboard } from "./use-asset-dashboard";
 
 const apiCall = vi.hoisted(() => vi.fn());
-const session = { data: { accessToken: "t" } };
+const preference = vi.hoisted(() => ({ currency: "ZMW", loading: false }));
+const session = vi.hoisted(() => ({ data: { accessToken: "t" } as { accessToken: string } | null, status: "authenticated" }));
+const reloadPage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/page-navigation", () => ({ reloadPage }));
 vi.mock("next-auth/react", () => ({ useSession: () => session }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => apiCall }));
-vi.mock("./use-user-currency", () => ({ useUserCurrency: () => ({ currency: "ZMW", loading: false }) }));
+vi.mock("./use-user-currency", () => ({ useUserCurrency: () => preference }));
 
 beforeEach(() => {
+  Object.assign(session, { data: { accessToken: "t" }, status: "authenticated" });
+  reloadPage.mockReset();
   apiCall.mockReset().mockImplementation((path: string) => {
     if (path === "/v1/assets") return Promise.resolve([{ id: "usd-bond", currency: "USD" }]);
     const currency = path.split("currency=")[1];
@@ -39,4 +44,51 @@ it("settles on not found for an investment that does not exist", async () => {
   await waitFor(() => expect(apiCall).toHaveBeenCalledWith("/v1/assets"));
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.asset).toBeNull();
+});
+
+it("reports a failed lookup as a failure, and finds the investment on retry", async () => {
+  const working = apiCall.getMockImplementation()!;
+  apiCall.mockImplementation((path: string) => (path === "/v1/assets" ? Promise.reject(new Error("no connection")) : working(path)));
+  const { result } = renderHook(() => useAssetDashboard("usd-bond"));
+  await waitFor(() => expect(result.current.error).toBe("no connection"));
+  expect(result.current.loading).toBe(false);
+
+  apiCall.mockImplementation(working);
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.asset).toBeTruthy());
+  expect(result.current.error).toBeNull();
+});
+
+it("reports a dashboard that never loaded as a failure, not a missing investment", async () => {
+  apiCall.mockRejectedValue(new Error("server unavailable"));
+  const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
+  await waitFor(() => expect(result.current.error).toBe("server unavailable"));
+});
+
+it("keeps loading while the preferred currency is still on its way", async () => {
+  preference.loading = true;
+  const { result, rerender } = renderHook(() => useAssetDashboard("zmw-bond"));
+  expect(result.current).toMatchObject({ loading: true, asset: null });
+  preference.loading = false;
+  rerender();
+  await waitFor(() => expect(result.current.asset).toBeTruthy());
+});
+
+it.each([
+  ["has ended", { data: null, status: "unauthenticated" }],
+  ["could not be renewed", { data: { accessToken: "" }, status: "authenticated" }],
+])("says so instead of loading forever when the sign-in %s", async (_case, state) => {
+  Object.assign(session, state);
+  const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.error).toMatch(/sign-in could not be confirmed/);
+  expect(apiCall).not.toHaveBeenCalled();
+  act(() => result.current.retry());
+  expect(reloadPage).toHaveBeenCalledOnce();
+});
+
+it("keeps loading while the sign-in is still being checked", () => {
+  Object.assign(session, { data: null, status: "loading" });
+  const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
+  expect(result.current).toMatchObject({ loading: true, error: null });
 });

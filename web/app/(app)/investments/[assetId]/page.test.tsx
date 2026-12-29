@@ -16,6 +16,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
 }));
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: { accessToken: "token" }, status: "authenticated" }),
+}));
+
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 vi.mock("@/lib/use-unified-dashboard", () => ({
@@ -140,7 +144,7 @@ describe("AssetDetailPage", () => {
     expect(screen.getByText("Projected net coupons")).toBeInTheDocument();
     expect(screen.getByText("Projected total payout")).toBeInTheDocument();
     expect(screen.getByText("Maturity date")).toBeInTheDocument();
-    expect(screen.getAllByText("ZMW 1,260.00").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("ZMW 1,260.00")).length).toBeGreaterThan(0);
     expect(screen.getByText(new Date("2028-01-01T00:00:00").toLocaleDateString(undefined, {
       day: "numeric",
       month: "short",

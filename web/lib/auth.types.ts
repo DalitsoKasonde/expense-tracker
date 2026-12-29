@@ -5,6 +5,8 @@ declare module "next-auth" {
   interface Session {
     accessToken: string;
     error?: string;
+    /** The API token has reached its own end, so only signing in again helps. */
+    expired?: boolean;
     user: {
       id: string;
       email?: string | null;

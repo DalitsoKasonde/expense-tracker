@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   apiCall: vi.fn(),
 }));
 
+vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
 vi.mock("@/lib/client-api", () => ({
   useApiCall: () => mocks.apiCall,
 }));

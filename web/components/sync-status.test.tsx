@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ pending: vi.fn(), remove: vi.fn(), retry: vi.fn(), claim: vi.fn(), upload: vi.fn() }));
-const session = { data: { accessToken: "t", user: { id: "me" } } };
+const session: { data: null | { accessToken: string; user: { id: string } } } = { data: { accessToken: "t", user: { id: "me" } } };
 vi.mock("next-auth/react", () => ({ useSession: () => session }));
 vi.mock("@/lib/client-api", () => ({ getApiBaseUrl: () => "/api", useApiCall: () => () => Promise.resolve([]) }));
 vi.mock("@/lib/offline-db", () => ({
@@ -12,6 +12,7 @@ vi.mock("@/lib/offline-db", () => ({
 }));
 vi.mock("@/lib/offline-sync", () => ({ retryPendingEntry: mocks.retry, claimPendingEntry: mocks.claim, uploadPendingEntries: mocks.upload }));
 
+import { clearSavedFigures, noteSavedFigures } from "@/lib/saved-figures";
 import { SyncStatus } from "./sync-status";
 
 const entry = (id: string, extra: object) => ({
@@ -57,5 +58,20 @@ describe("SyncStatus", () => {
     render(<SyncStatus />);
     await waitFor(() => expect(refreshed).toHaveBeenCalled());
     window.removeEventListener("expense-tracker:entries-changed", refreshed);
+  });
+
+  it("says when saved figures date from, even with no session to go by", async () => {
+    const signedIn = session.data;
+    session.data = null;
+    try {
+      render(<SyncStatus />);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      act(() => noteSavedFigures("/v1/accounts", new Date(2026, 11, 28, 14, 5).getTime()));
+      expect(screen.getByRole("status")).toHaveTextContent(/Showing figures saved .*28/);
+      act(() => clearSavedFigures());
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      session.data = signedIn;
+    }
   });
 });

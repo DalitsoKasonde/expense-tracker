@@ -9,6 +9,8 @@ import {
 } from "./offline-db";
 import { ApiRequestError } from "./api-error";
 import { newIdempotencyKey } from "./idempotency";
+import { deviceUser } from "./device-user";
+import { noteLiveFigures, noteSavedFigures } from "./saved-figures";
 
 function isLoopbackHostname(hostname: string) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
@@ -92,7 +94,11 @@ async function performApiCall<T>(
         if (createsEntry && isPendingTransactionPayload(options.body)) {
           let localId: string;
           try {
-            localId = await queuePendingTransaction(options.body, { idempotencyKey: headers["X-Idempotency-Key"], userId });
+            // Opened offline there is no session to ask, but the device still
+            // knows who has not signed out. Unowned, it would be offered to
+            // whoever signs in next.
+            const owner = userId ?? deviceUser() ?? undefined;
+            localId = await queuePendingTransaction(options.body, { idempotencyKey: headers["X-Idempotency-Key"], userId: owner });
           } catch {
             throw new Error("You are offline and this device could not keep the entry. Leave this form open and try again when you are connected.");
           }
@@ -140,17 +146,21 @@ async function performApiCall<T>(
         const text = await response.text();
         if (text) {
           const json = JSON.parse(text);
-          // Cache successful API response
-          void setCachedData(path, json);
+          // Only once it is known whose response it is.
+          if (userId) void setCachedData(userId, path, json);
+          noteLiveFigures(path);
           return json as T;
         }
       }
     } catch (error) {
       if (error instanceof TypeError) {
-        // Network error: try reading from IndexedDB cache
-        const cached = await getCachedData<T>(path);
-        if (cached !== null) {
-          return cached;
+        // Unreachable: fall back to the copy saved for the person this device
+        // belongs to. Signed out, it belongs to nobody.
+        const owner = deviceUser();
+        const cached = owner && (!userId || userId === owner) ? await getCachedData<T>(owner, path) : null;
+        if (cached) {
+          noteSavedFigures(path, cached.timestamp);
+          return cached.data;
         }
         throw new Error(unreachableApiMessage(baseUrl));
       }

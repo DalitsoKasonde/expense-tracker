@@ -1776,21 +1776,34 @@ func (s *Server) updateAsset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	assetClass, err := normalizeAllowedValue(req.AssetClass, "other", validAssetClasses, "assetClass")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+	// Left out means unchanged. Filling in the defaults used for a new
+	// investment would turn a rename into a move to kwacha.
+	assetClass, currency := "", ""
+	if strings.TrimSpace(req.AssetClass) != "" {
+		if assetClass, err = normalizeAllowedValue(req.AssetClass, "other", validAssetClasses, "assetClass"); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
-	currency, err := normalizeCurrency(req.Currency)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+	if strings.TrimSpace(req.Currency) != "" {
+		if currency, err = normalizeCurrency(req.Currency); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 
 	asset, err := s.assets.Update(r.Context(), id, claims.UserID, assetClass, name, currency, normalizeOptionalSymbol(req.Symbol))
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			http.Error(w, "an asset with that ticker symbol already exists", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, store.ErrAssetIdentityLocked) {
+			http.Error(w, "this investment already has a history in its current currency and type; add a new investment instead", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "asset not found", http.StatusNotFound)
 			return
 		}
 		http.Error(w, "failed to update asset", http.StatusInternalServerError)

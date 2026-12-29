@@ -5,11 +5,16 @@
  * the same every time: the same account, often a similar fee. This remembers
  * those locally so they can be offered back.
  *
+ * Filed under whoever is signed in, so it never offers one person another's
+ * accounts and fees.
+ *
  * Deliberately not stored on the server: it is a convenience for this device,
  * and a wrong guess must never become part of the record. Every read and write
  * is guarded — private browsing and full quotas both throw — and a failure just
  * means nothing is remembered.
  */
+
+import { personalKey, type PersonalKey } from "./device-user";
 
 const ACCOUNT_KEY = "expenses.lastAccountByEntryKind";
 const FEE_KEY = "expenses.recentFeesByAccount";
@@ -21,9 +26,10 @@ const MAX_FEE_SUGGESTIONS = 3;
 /** How many recent categories to offer for one kind of entry. */
 const MAX_CATEGORY_SUGGESTIONS = 5;
 
-function readMap(key: string): Record<string, unknown> {
+function readMap(key: PersonalKey): Record<string, unknown> {
   try {
-    const raw = window.localStorage.getItem(key);
+    const storageKey = personalKey(key);
+    const raw = storageKey ? window.localStorage.getItem(storageKey) : null;
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     // Anything else in this key is not ours; treat it as absent rather than
@@ -36,9 +42,10 @@ function readMap(key: string): Record<string, unknown> {
   }
 }
 
-function writeMap(key: string, value: Record<string, unknown>) {
+function writeMap(key: PersonalKey, value: Record<string, unknown>) {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    const storageKey = personalKey(key);
+    if (storageKey) window.localStorage.setItem(storageKey, JSON.stringify(value));
   } catch {
     // Nothing is remembered this time; the entry itself is unaffected.
   }

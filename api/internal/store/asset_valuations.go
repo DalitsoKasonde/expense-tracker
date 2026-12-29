@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,7 +26,7 @@ func NewAssetValuationStore(db *pgxpool.Pool) *AssetValuationStore {
 	return &AssetValuationStore{db: db}
 }
 
-func (s *AssetValuationStore) Upsert(ctx context.Context, valuation AssetValuation) (AssetValuation, error) {
+func (s *AssetValuationStore) Upsert(ctx context.Context, userID string, valuation AssetValuation) (AssetValuation, error) {
 	if valuation.Currency == "" {
 		valuation.Currency = "ZMW"
 	}
@@ -33,8 +34,19 @@ func (s *AssetValuationStore) Upsert(ctx context.Context, valuation AssetValuati
 		valuation.Source = "manual"
 	}
 
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return AssetValuation{}, err
+	}
+	defer tx.Rollback(ctx)
+	// Dashboards read valuations in the investment's own currency, so any other
+	// would be saved and then never used.
+	if err := lockAssetForEntry(ctx, tx, userID, valuation.AssetID, valuation.Currency); err != nil {
+		return AssetValuation{}, err
+	}
+
 	var result AssetValuation
-	err := s.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		insert into asset_valuations (asset_id, valuation_date, current_value_minor, currency, source)
 		values ($1, $2, $3, $4, $5)
 		on conflict (asset_id, valuation_date, source)
@@ -53,5 +65,8 @@ func (s *AssetValuationStore) Upsert(ctx context.Context, valuation AssetValuati
 		&result.CreatedAt,
 		&result.UpdatedAt,
 	)
-	return result, normalizeWriteError(err)
+	if err != nil {
+		return AssetValuation{}, normalizeWriteError(err)
+	}
+	return result, tx.Commit(ctx)
 }

@@ -215,6 +215,9 @@ export const authOptions: NextAuthOptions = {
 
       session.accessToken = token.error ? "" : String(token.apiToken ?? "");
       session.error = token.error;
+      // Only the token's own end counts. A refresh also fails while the API is
+      // unreachable, and that must not read as the person having left.
+      session.expired = Boolean(token.apiTokenExpires) && Date.now() >= Number(token.apiTokenExpires);
       return session;
     },
   },
