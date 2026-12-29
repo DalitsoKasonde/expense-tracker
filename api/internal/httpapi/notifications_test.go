@@ -98,7 +98,7 @@ func TestBuildNotificationsIgnoresLoansThatAreAlreadyPaidOff(t *testing.T) {
 func TestBuildNotificationsReportsTheLoanBalanceInTheUsersCurrency(t *testing.T) {
 	items := buildNotifications(notificationInputs{
 		Insight:  monthlyInsight{EarnedIncome: 1_000_00, LivingExpenses: 100_00},
-		Loans:    []store.LoanSummary{{TotalRemainingBalance: 1_234_56}, {TotalRemainingBalance: 1_00}},
+		Loans:    []store.LoanSummary{{Currency: "USD", TotalRemainingBalance: 1_234_56}, {Currency: "USD", TotalRemainingBalance: 1_00}},
 		Currency: "USD",
 		AsOf:     time.Now(),
 	})

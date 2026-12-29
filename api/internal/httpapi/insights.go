@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dalitsokasonde/expense-tracker/api/internal/auth"
+	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
 
 type monthlyInsight struct {
@@ -44,6 +45,7 @@ type annualOverallResponse struct {
 
 type insightSummaryResponse struct {
 	AsOfDate              string   `json:"asOfDate"`
+	Currency              string   `json:"currency"`
 	FreeCashFlow          int64    `json:"freeCashFlow"`
 	NetWorth              int64    `json:"netWorth"`
 	NetWorthChange        int64    `json:"netWorthChange"`
@@ -79,7 +81,7 @@ func (s *Server) annualOverall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	year := time.Now().Year()
+	year := dashboardAsOf(time.Now()).Year()
 	if raw := r.URL.Query().Get("year"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 2000 || parsed > 2100 {
@@ -168,33 +170,43 @@ func (s *Server) insightSummary(w http.ResponseWriter, r *http.Request) {
 	if currency == "" {
 		currency = "ZMW"
 	}
-	asOf := time.Now()
-	data, _, err := s.monthlyInsights(r.Context(), claims.UserID, currency, asOf.Year())
+	summary, err := s.insightSummaryAsOf(r.Context(), claims.UserID, currency, dashboardAsOf(time.Now()))
 	if err != nil {
-		http.Error(w, "failed to build insights", http.StatusInternalServerError)
+		writeInternalError(w, r, "insights.summary", "insights are temporarily unavailable", err)
 		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+// insightSummaryAsOf describes one currency on one day. Nothing in another
+// currency is included, because there is no approved rate to convert it with.
+func (s *Server) insightSummaryAsOf(ctx context.Context, userID, currency string, asOf time.Time) (insightSummaryResponse, error) {
+	data, _, err := s.monthlyInsights(ctx, userID, currency, asOf.Year())
+	if err != nil {
+		return insightSummaryResponse{}, err
 	}
 	current := data[int(asOf.Month())-1]
 
-	debtRemaining := int64(0)
-	loans, err := s.loans.ListByUser(r.Context(), claims.UserID)
+	loans, err := s.loans.ListByUser(ctx, userID)
 	if err != nil {
-		http.Error(w, "failed to build debt insights", http.StatusInternalServerError)
-		return
-	}
-	for _, loan := range loans {
-		debtRemaining += loan.TotalRemainingBalance
+		return insightSummaryResponse{}, err
 	}
 
-	previousNetWorth := int64(0)
+	var previousNetWorth int64
 	if asOf.Month() > time.January {
 		previousNetWorth = data[int(asOf.Month())-2].NetWorth
+	} else {
+		// December is in last year's figures. Read as zero, January would report
+		// everything the person owns as this month's gain.
+		previousNetWorth, err = s.netWorthAsOf(ctx, userID, currency, time.Date(asOf.Year(), time.January, 0, 23, 59, 59, 0, time.UTC))
+		if err != nil {
+			return insightSummaryResponse{}, err
+		}
 	}
 
-	alerts := buildInsightAlerts(current)
-
-	writeJSON(w, http.StatusOK, insightSummaryResponse{
+	return insightSummaryResponse{
 		AsOfDate:              asOf.Format("2006-01-02"),
+		Currency:              currency,
 		FreeCashFlow:          current.FreeCashFlow,
 		NetWorth:              current.NetWorth,
 		NetWorthChange:        current.NetWorth - previousNetWorth,
@@ -203,10 +215,21 @@ func (s *Server) insightSummary(w http.ResponseWriter, r *http.Request) {
 		DebtBurdenRateBPS:     current.DebtBurdenRateBPS,
 		InterestLeakageBPS:    current.InterestLeakageBPS,
 		BorrowedDependencyBPS: current.BorrowedDependencyBPS,
-		DebtRemaining:         debtRemaining,
+		DebtRemaining:         debtRemainingByCurrency(loans)[currency],
 		InterestFeesPaid:      current.DebtInterestFees,
-		Alerts:                alerts,
-	})
+		Alerts:                buildInsightAlerts(current),
+	}, nil
+}
+
+// debtRemainingByCurrency totals what is still owed, one figure per currency.
+func debtRemainingByCurrency(loans []store.LoanSummary) map[string]int64 {
+	totals := make(map[string]int64)
+	for _, loan := range loans {
+		if loan.TotalRemainingBalance > 0 {
+			totals[loan.Currency] += loan.TotalRemainingBalance
+		}
+	}
+	return totals
 }
 
 func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +254,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	asOf := time.Now()
+	asOf := dashboardAsOf(time.Now())
 	data, _, err := s.monthlyInsights(r.Context(), claims.UserID, prefs.DefaultCurrency, asOf.Year())
 	if err != nil {
 		writeInternalError(w, r, "notifications.monthly_insights", "notifications are temporarily unavailable", err)

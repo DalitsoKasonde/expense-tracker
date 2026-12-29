@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Home shows free cash flow and alerts in your own default currency. They were always worked out from kwacha, whatever currency they were labelled with
+- Loans are shown, totalled and repaid in the currency they were borrowed in. Loans in different currencies are no longer added together, on the Loans page, in Reports or in reminders
+- A repayment or further borrowing has to use an account in the loan's own currency; paying a kwacha loan from a dollar account used to count one dollar as one kwacha
+- Between midnight and 02:00 in Zambia, insights, reports and in-app notifications no longer use the previous day, which on the first of a month meant last month's figures
 - Importing a workbook now records every row or none. A row that could not be saved used to be skipped while the import still said it was confirmed. If something is in the way, you are told what, and can fix it and confirm again
 - The import preview shows every row, with totals to check against your workbook, and savings are no longer labelled as expenses
 - An import cannot be undone once an account it used has been closed; that used to give the closed account a hidden balance

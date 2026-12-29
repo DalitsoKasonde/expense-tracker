@@ -97,4 +97,62 @@ describe("loans workspace", () => {
       }),
     })));
   });
+
+  it("shows and repays each loan in its own currency, and never adds them together", async () => {
+    const loan = (id: string, currency: string, owed: number) => ({
+      id, currency, creditorName: `${currency} lender`, loanType: "personal", isForced: false, status: "active",
+      interestMethod: "fixed", fixedInterestMinor: 0, principalBorrowed: owed, remainingPrincipal: owed,
+      outstandingInterest: 0, outstandingFees: 0, totalRemainingBalance: owed, interestAndFeesPaid: 0, availablePayoffPriority: "standard",
+    });
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path === "/v1/loans") return Promise.resolve([loan("loan-k", "ZMW", 500_000), loan("loan-d", "USD", 2_000)]);
+      if (path === "/v1/accounts") return Promise.resolve([account, { ...account, id: "usd-1", name: "Dollars", currency: "USD" }]);
+      return Promise.resolve([]);
+    });
+    render(<LoansWorkspace />);
+    const row = (await screen.findByText("USD lender")).closest("tr")!;
+    expect(row).toHaveTextContent(/USD\s*20\.00|\$\s*20\.00/);
+    expect(screen.queryByText(/5,020\.00/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Record repayment" }));
+    const dialog = screen.getByRole("dialog", { name: "Repay USD lender" });
+    const payFrom = within(dialog).getByLabelText("Pay from") as HTMLSelectElement;
+    expect([...payFrom.options].map((option) => option.value)).toEqual(["", "usd-1"]);
+    expect(payFrom).toHaveValue("usd-1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record repayment" }));
+    await waitFor(() => expect(mocks.apiCall).toHaveBeenCalledWith("/v1/loans/loan-d/repayments", {
+      method: "POST", body: expect.objectContaining({ currency: "USD", cashAccountId: "usd-1", amountMinor: 2_000 }),
+    }));
+  });
+
+  it("says what to do when no account can pay the loan, and shows a refusal inside the dialog", async () => {
+    let accounts = [account];
+    const loan = {
+      id: "loan-d", currency: "USD", creditorName: "Dollar lender", loanType: "personal", isForced: false, status: "active",
+      interestMethod: "fixed", fixedInterestMinor: 0, principalBorrowed: 2_000, remainingPrincipal: 2_000,
+      outstandingInterest: 0, outstandingFees: 0, totalRemainingBalance: 2_000, interestAndFeesPaid: 0, availablePayoffPriority: "standard",
+    };
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path === "/v1/loans") return Promise.resolve([loan]);
+      if (path === "/v1/accounts") return Promise.resolve(accounts);
+      if (path.endsWith("/repayments")) return Promise.reject(new Error("this loan is in USD"));
+      return Promise.resolve([]);
+    });
+    const { unmount } = render(<LoansWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Record repayment" }));
+    expect(screen.getByRole("dialog", { name: "Repay Dollar lender" })).toHaveTextContent("no USD cash or bank account yet");
+    unmount();
+
+    accounts = [{ ...account, currency: "USD" }];
+    render(<LoansWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Record repayment" }));
+    const dialog = screen.getByRole("dialog", { name: "Repay Dollar lender" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Record repayment" }));
+    await waitFor(() => expect(dialog).toHaveTextContent("this loan is in USD"));
+
+    // The refusal belongs to that repayment, not to whatever is opened next.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("dialog", { name: "Edit Dollar lender" })).not.toHaveTextContent("this loan is in USD");
+  });
 });

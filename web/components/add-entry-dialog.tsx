@@ -74,6 +74,7 @@ interface BondPosition {
 interface LoanSummary {
   id: string;
   creditorName: string;
+  currency?: string;
   totalRemainingBalance: number;
   remainingPrincipal: number;
 }
@@ -1207,7 +1208,7 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
                     <option value="">Select loan</option>
                     {loans.map((loan) => (
                       <option key={loan.id} value={loan.id}>
-                        {loan.creditorName} - {formatMoney(loan.totalRemainingBalance, formData.currency)}
+                        {loan.creditorName} - {formatMoney(loan.totalRemainingBalance, loan.currency ?? formData.currency)}
                       </option>
                     ))}
                   </select>
