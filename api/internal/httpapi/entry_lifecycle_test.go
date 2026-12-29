@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -33,11 +34,62 @@ type ledger struct {
 	userID  string
 }
 
+// checkDisposableDatabase accepts only a database on this machine whose name says
+// it is for tests. The parsed settings are checked rather than the text, because
+// a URL can name several hosts and take missing parts from the environment.
+func checkDisposableDatabase(url string) error {
+	parsed, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return errors.New("TEST_DATABASE_URL is not a valid connection string")
+	}
+	if name := parsed.ConnConfig.Database; !strings.Contains(name, "test") {
+		return fmt.Errorf("refusing to run against %q: the database name must contain \"test\"", name)
+	}
+	hosts := []string{parsed.ConnConfig.Host}
+	for _, fallback := range parsed.ConnConfig.Fallbacks {
+		hosts = append(hosts, fallback.Host)
+	}
+	for _, host := range hosts {
+		// A leading slash is a socket directory, which cannot leave the machine.
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" && !strings.HasPrefix(host, "/") {
+			return fmt.Errorf("refusing to run against host %q: the test database must be on this machine", host)
+		}
+	}
+	return nil
+}
+
+func TestOnlyALocalTestDatabaseIsAccepted(t *testing.T) {
+	for url, want := range map[string]bool{
+		"postgres://u@localhost/expenses_test":                 true,
+		"postgres://u@127.0.0.1:5432/expenses_test":            true,
+		"postgres://u@/expenses_test?host=/tmp/pg":             true,
+		"postgres://u@localhost/expenses":                      false,
+		"postgres://u@db.example.test/expenses_test":           false,
+		"postgres://u@localhost,db.example.test/expenses_test": false,
+		"postgres://u@localhost/expenses_test?host=10.0.0.5":   false,
+		"not a url": false,
+	} {
+		if err := checkDisposableDatabase(url); (err == nil) != want {
+			t.Errorf("%s: accepted = %v, want %v (%v)", url, err == nil, want, err)
+		}
+	}
+}
+
 func newLedger(t *testing.T) *ledger {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
+		// A skip reads as a pass, so CI losing its database would quietly switch
+		// off every test that guards money.
+		if os.Getenv("CI") != "" {
+			t.Fatal("TEST_DATABASE_URL must be set in CI: these tests may not be skipped there")
+		}
 		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	// The tests migrate and write to whatever they are pointed at, so a real
+	// database has to be ruled out before connecting, not by care.
+	if err := checkDisposableDatabase(url); err != nil {
+		t.Fatal(err)
 	}
 	ctx := context.Background()
 	db, err := database.Open(ctx, url)
@@ -45,11 +97,6 @@ func newLedger(t *testing.T) *ledger {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	// The tests write to whatever they are pointed at, so a real database has to
-	// be ruled out by name rather than by care.
-	if name := db.Config().ConnConfig.Database; !strings.Contains(name, "test") {
-		t.Fatalf("refusing to run against %q: the database name must contain \"test\"", name)
-	}
 	if err := migrations.RunWithOptions(ctx, db, "up", "../../migrations", migrations.Options{SkipDevelopmentSeeds: true}); err != nil {
 		t.Fatal(err)
 	}

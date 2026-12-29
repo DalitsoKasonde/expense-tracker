@@ -25,6 +25,15 @@ export interface UnifiedDashboardAsset {
   hasPosition: boolean;
 }
 
+/** A matured bond whose principal has not been confirmed as received. */
+export interface RedemptionDue {
+  assetId: string;
+  name: string;
+  currency: string;
+  amountMinor: number;
+  maturityDate: string;
+}
+
 export interface UnifiedDashboardData {
   asOfDate: string;
   currency: string;
@@ -50,6 +59,8 @@ export interface UnifiedDashboardData {
   assets: UnifiedDashboardAsset[];
   /** Newest date the record reaches, across currencies; null before the first entry. */
   lastEntryDate?: string | null;
+  /** Across every currency. Absent from responses cached before it existed. */
+  redemptionsDue?: RedemptionDue[];
 }
 
 export function useUnifiedDashboard(currency?: string) {

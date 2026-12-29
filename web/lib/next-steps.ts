@@ -1,4 +1,6 @@
 import type { Route } from "next";
+import { formatMoney } from "@/lib/format-money";
+import type { RedemptionDue } from "@/lib/use-unified-dashboard";
 
 export type NextStep = {
   label: string;
@@ -15,18 +17,25 @@ export type NextStepInput = {
   goalCount: number;
   incomeMinor: number;
   expenseMinor: number;
+  /** Matured bonds waiting for their principal to be confirmed. */
+  redemptionsDue?: RedemptionDue[];
 };
 
 /**
  * Suggestions for the "Next steps" card.
  *
- * Setup tasks come first because they answer something the user already asked
+ * Matured bonds lead: that money is in no balance until it is confirmed.
+ *
+ * Setup tasks come next because they answer something the user already asked
  * for at onboarding. The nudges after them exist so the card is never a dead
  * end: "nothing needs attention" is true but useless, and the quiet months are
  * exactly when a prompt to record income is worth having.
  */
 export function buildNextSteps(input: NextStepInput): NextStep[] {
-  const steps: NextStep[] = [];
+  const steps: NextStep[] = (input.redemptionsDue ?? []).map((bond) => ({
+    label: `${bond.name} has matured. Confirm when its ${formatMoney(bond.amountMinor, bond.currency)} principal arrives`,
+    href: `/investments/${bond.assetId}` as Route,
+  }));
 
   if (input.interests.includes("loans") && !input.hasLiabilityAccount) {
     steps.push({ label: "Add the first loan you want Chuma to track", href: "/loans" as Route });

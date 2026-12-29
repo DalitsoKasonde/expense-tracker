@@ -276,6 +276,7 @@ export default function BondsDashboardPage() {
               {bonds.map((bond) => {
                 const dates = datesByAsset.get(bond.assetId);
                 const issued = dates ? formatMonth(dates.issueDate) : "";
+                const awaitingPrincipal = data?.redemptionsDue?.some((due) => due.assetId === bond.assetId);
                 const matures = dates ? formatMonth(dates.maturityDate) : "";
                 return (
                 <li key={bond.assetId} className="border-b border-outline last:border-0">
@@ -286,7 +287,7 @@ export default function BondsDashboardPage() {
                         {[
                           bond.symbol || "Government bond",
                           issued ? `Bought ${issued}` : "",
-                          matures ? `Matures ${matures}` : "",
+                          awaitingPrincipal ? "Matured, confirm principal received" : matures ? `Matures ${matures}` : "",
                         ].filter(Boolean).join(" · ")}
                       </p>
                     </div>

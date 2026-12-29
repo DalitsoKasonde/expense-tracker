@@ -1175,7 +1175,7 @@ func (s *Server) dashboardSummary(w http.ResponseWriter, r *http.Request) {
 		currency = "ZMW"
 	}
 
-	dashboard, err := s.unifiedDashboard.Get(r.Context(), claims.UserID, currency, time.Now())
+	dashboard, err := s.unifiedDashboard.Get(r.Context(), claims.UserID, currency, dashboardAsOf(time.Now()))
 	if err != nil {
 		http.Error(w, "failed to get summary", http.StatusInternalServerError)
 		return

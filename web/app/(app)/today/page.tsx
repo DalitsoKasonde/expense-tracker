@@ -147,6 +147,7 @@ export default function TodayPage() {
     goalCount: goals.length,
     incomeMinor: data.income,
     expenseMinor: data.expense,
+    redemptionsDue: data.redemptionsDue,
   });
 
   return (
@@ -180,7 +181,7 @@ export default function TodayPage() {
           <ul className="grid gap-2">
             {(insights?.alerts ?? []).map((alert) => <li key={alert} className="rounded-md bg-warning-soft px-4 py-3 text-sm text-on-surface">{alert}</li>)}
             {setupTasks.map((task) => (
-              <li key={task.label}>
+              <li key={`${task.href} ${task.label}`}>
                 <Link
                   href={task.href}
                   className="flex items-center justify-between gap-3 rounded-md bg-primary-softer px-4 py-3 text-sm font-semibold text-primary hover:bg-primary-soft"

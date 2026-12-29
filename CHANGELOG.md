@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- When a bond matures, its principal is no longer added to your account by itself. Home reminds you, and you confirm it from the bond with the date it arrived and the account it went into, the same way you confirm coupons. It used to be credited on the maturity date whether or not the bank had paid, and could be credited twice
 - An entry made offline that the server will not accept is no longer thrown away in silence: it stays on your device with the reason, and you can correct it, try again or discard it
 - Entries made offline cannot be recorded twice when the connection drops part-way through saving, or when the app is open in two tabs, and your balances and lists refresh once they have been uploaded
 - Offline entries belong to whoever was signed in when they were made. Any already waiting from before this update ask whether they are yours before they are saved
