@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PlanningStore keeps projects, tasks, notes and goals. Nothing here touches money.
+// PlanningStore keeps projects, tasks, notes, goals, habits and weeks. Nothing here touches money.
 type PlanningStore struct {
 	db *pgxpool.Pool
 }
@@ -277,7 +277,8 @@ func planningError(err error) error {
 	switch {
 	case pgErr.ConstraintName == "tasks_project_fkey" || pgErr.ConstraintName == "notes_project_fkey":
 		return invalid("that project no longer exists")
-	case pgErr.ConstraintName == "photos_goal_fkey":
+	// Deleted on another device in the same moment.
+	case pgErr.ConstraintName == "photos_goal_fkey" || pgErr.ConstraintName == "habit_days_habit_fkey" || pgErr.ConstraintName == "task_slips_task_fkey":
 		return ErrNotFound
 	case pgErr.ConstraintName == "tasks_subtask_project":
 		return invalid("a subtask is always in the same project as its task")
@@ -519,7 +520,8 @@ func (s *PlanningStore) CreateTask(ctx context.Context, tx pgx.Tx, userID string
 	return id, nil
 }
 
-func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id string, input TaskInput) (TaskDetail, error) {
+// UpdateTask is told today's date to know which plans have gone by.
+func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string, input TaskInput) (TaskDetail, error) {
 	if input.ParentID.value != nil {
 		return TaskDetail{}, invalid("a subtask cannot be moved to another task")
 	}
@@ -535,6 +537,18 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id string, input
 	// already while it waits for the task.
 	if err := lockBoard(ctx, tx, userID); err != nil {
 		return TaskDetail{}, err
+	}
+	// Read before the change, and kept only if the change goes through.
+	if input.FocusDate.value != nil {
+		if _, err := tx.Exec(ctx, `
+			insert into task_slips (task_id, user_id, day)
+			select id, user_id, focus_date from tasks
+			where user_id = $1 and id = $2 and status <> 'done' and focus_date < $3::date
+			  and focus_date is distinct from nullif($4, '')::date
+			on conflict do nothing
+		`, userID, id, date, input.FocusDate.value); err != nil {
+			return TaskDetail{}, planningError(err)
+		}
 	}
 	// A task that changes column or project joins the end of the new one.
 	tag, err := tx.Exec(ctx, `
@@ -554,14 +568,18 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id string, input
 	if err != nil {
 		return TaskDetail{}, planningError(err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return TaskDetail{}, err
+	if tag.RowsAffected() == 0 {
+		// Gives the connection back before reading, which needs one too.
+		if err := tx.Rollback(ctx); err != nil {
+			return TaskDetail{}, err
+		}
+		task, err := s.Task(ctx, userID, id)
+		if err == nil {
+			err = ErrTaskChanged
+		}
+		return task, err
 	}
-	task, err := s.Task(ctx, userID, id)
-	if err == nil && tag.RowsAffected() == 0 {
-		err = ErrTaskChanged
-	}
-	return task, err
+	return s.settled(ctx, tx, userID, id)
 }
 
 func (s *PlanningStore) DeleteTask(ctx context.Context, userID, id string) error {
@@ -744,6 +762,9 @@ type Today struct {
 	Goals []Goal `json:"goals"`
 	// The person's own photo for the top of the page.
 	PhotoID *string `json:"photoId"`
+	Habits  []Habit `json:"habits"`
+	// As in Week.
+	Days []PlannedDay `json:"days"`
 }
 
 const todayLimit = 500
@@ -772,7 +793,7 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, 
 	tasks, err := collect[Task](ctx, s.db, taskSelect+`
 		where t.user_id = $1
 		  and (t.focus_date = $2::date or (t.status <> 'done' and (t.due_date <= $2::date or t.focus_date < $2::date)))
-		  and coalesce(parent.status, '') <> 'done' and coalesce(project.status, 'active') = 'active'
+		  and `+stillWanted+`
 		order by t.focus_date is distinct from $2::date, t.status = 'done', t.due_date nulls last, t.position, t.created_at, t.id
 		limit $3
 	`, userID, date, todayLimit+1)
@@ -789,6 +810,14 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, 
 		return Today{}, err
 	}
 	if today.Goals, err = s.Goals(ctx, userID, false); err != nil {
+		return Today{}, err
+	}
+	habits, err := s.Habits(ctx, userID, date)
+	if err != nil {
+		return Today{}, err
+	}
+	today.Habits = habits.Habits
+	if today.Days, err = s.plannedDays(ctx, userID, date); err != nil {
 		return Today{}, err
 	}
 	err = s.db.QueryRow(ctx, `select (select id::text from photos where user_id = $1 and goal_id is null)`, userID).Scan(&today.PhotoID)
