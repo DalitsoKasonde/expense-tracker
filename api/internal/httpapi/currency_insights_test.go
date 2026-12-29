@@ -89,6 +89,11 @@ func TestALoanMovesOnlyInItsOwnCurrency(t *testing.T) {
 		}
 	}
 
+	entry := map[string]any{"transactionDate": "2026-01-06", "entryKind": "debt_principal_payment", "amount": 100, "currency": "USD", "accountId": dollars, "loanId": loan}
+	if response := l.send("POST", "/v1/transactions", "", entry); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "this loan is in ZMW") {
+		t.Errorf("general entry: %d %s", response.Code, response.Body)
+	}
+
 	movement["cashAccountId"], movement["currency"] = kwacha, "ZMW"
 	if response := l.send("POST", "/v1/loans/"+loan+"/repayments", "", movement); response.Code != http.StatusCreated {
 		t.Errorf("repayment in the loan's currency: %d %s", response.Code, response.Body)

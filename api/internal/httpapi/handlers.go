@@ -675,6 +675,13 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.LoanID != nil {
+		if err := s.loans.CheckMovementCurrency(r.Context(), claims.UserID, *req.LoanID, currency); err != nil {
+			writeSettingsError(w, err, "could not validate the loan")
+			return
+		}
+	}
+
 	// The entry, its fee and its idempotency key are one database transaction:
 	// either all of them are recorded or a retry starts from nothing.
 	dbTx, err := s.db.Begin(r.Context())

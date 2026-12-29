@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/format-money";
 import { loanTotals } from "@/lib/loan-totals";
 import { isSpendableAccount, spendableAccounts } from "@/lib/spendable-accounts";
 import { useUserCurrency } from "@/lib/use-user-currency";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { localDate } from "@/lib/date-terms";
 
@@ -59,6 +60,9 @@ export function LoansWorkspace() {
   const eligibleGroups = useMemo(() => groups.filter((group) => group.currency === userCurrency), [groups, userCurrency]);
   const activeLoans = useMemo(() => loans.filter((loan) => loan.status === "active"), [loans]);
   const groupNames = useMemo(() => new Map(groups.map((group) => [group.id, group.name])), [groups]);
+  // The server's own reasons start in no particular way, so what is not a success
+  // is a problem, and is shown inside the dialog rather than behind it.
+  const problem = status && !/ (recorded|updated)\.$/.test(status) ? status : undefined;
   const totals = useMemo(() => loanTotals(activeLoans, userCurrency), [activeLoans, userCurrency]);
   const selectedRepaymentLoan = activeLoans.find((loan) => loan.id === repayForm.loanId);
   // Absent only from a copy saved on this device before the API sent it.
@@ -160,8 +164,8 @@ export function LoansWorkspace() {
     } catch (error) { setStatus(error instanceof Error ? error.message : `Failed to record ${kind === "repay" ? "repayment" : "borrowing"}`); } finally { setSaving(false); }
   }
 
-  function openRepayment(loan: LoanSummary) { setRepayForm((current) => ({ ...movementFor(loan)(current), amount: fromMinor(loan.totalRemainingBalance) })); setRepayOpen(true); }
-  function openBorrowing(loan: LoanSummary) { setBorrowForm(movementFor(loan)); setBorrowOpen(true); }
+  function openRepayment(loan: LoanSummary) { setStatus(""); setRepayForm((current) => ({ ...movementFor(loan)(current), amount: fromMinor(loan.totalRemainingBalance) })); setRepayOpen(true); }
+  function openBorrowing(loan: LoanSummary) { setStatus(""); setBorrowForm(movementFor(loan)); setBorrowOpen(true); }
 
   return (
     <section className="settingsSection grid gap-6">
@@ -195,7 +199,7 @@ export function LoansWorkspace() {
       </section>
       {status ? <p className="statusText" role="status">{status}</p> : null}
 
-      <FormDialog open={createOpen} title="Add loan" description="Record the lender, money received, and what you owe in one step." submitLabel="Add loan" pending={saving} error={status && !status.includes("recorded") ? status : undefined} onSubmit={createLoan} onClose={closeCreate}>
+      <FormDialog open={createOpen} title="Add loan" description="Record the lender, money received, and what you owe in one step." submitLabel="Add loan" pending={saving} error={problem} onSubmit={createLoan} onClose={closeCreate}>
         <div className="grid gap-4">
           <div className="field"><label htmlFor="loan-source">Where is the loan from?</label><select id="loan-source" value={loanForm.lenderSource} onChange={(event) => setLoanForm((current) => ({ ...current, lenderSource: event.target.value }))}><option value="savings_group" disabled={eligibleGroups.length === 0}>Savings group</option><option value="other">Another lender</option></select></div>
           {loanForm.lenderSource === "savings_group" ? <div className="field"><label htmlFor="loan-group">Savings group</label><select id="loan-group" value={loanForm.groupId} onChange={(event) => setLoanForm((current) => ({ ...current, groupId: event.target.value }))} required><option value="">Select group</option>{eligibleGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select><span className="muted">The group balance stays unchanged now. Repayments will be added back to it.</span></div> : <div className="field"><label htmlFor="loan-creditor">Lender name</label><input id="loan-creditor" value={loanForm.creditorName} onChange={(event) => setLoanForm((current) => ({ ...current, creditorName: event.target.value }))} required /></div>}
@@ -208,7 +212,7 @@ export function LoansWorkspace() {
         </div>
       </FormDialog>
 
-      <FormDialog open={editOpen} title={`Edit ${editForm.creditorName || "loan"}`} description="Update the lender, amount received, and interest terms." submitLabel="Save changes" pending={saving} error={status.startsWith("Failed") ? status : undefined} onSubmit={saveEdit} onClose={() => setEditOpen(false)}>
+      <FormDialog open={editOpen} title={`Edit ${editForm.creditorName || "loan"}`} description="Update the lender, amount received, and interest terms." submitLabel="Save changes" pending={saving} error={problem} onSubmit={saveEdit} onClose={() => setEditOpen(false)}>
         <div className="grid gap-4">
           <div className="field"><label htmlFor="edit-creditor">Lender name</label><input id="edit-creditor" value={editForm.creditorName} onChange={(event) => setEditForm((current) => ({ ...current, creditorName: event.target.value }))} required /></div>
           <label className="checkboxRow"><input type="checkbox" checked={editForm.isForced} onChange={(event) => setEditForm((current) => ({ ...current, isForced: event.target.checked }))} />This is a forced loan</label>
@@ -218,19 +222,19 @@ export function LoansWorkspace() {
         </div>
       </FormDialog>
 
-      <FormDialog open={repayOpen} title={`Repay ${selectedRepaymentLoan?.creditorName ?? "loan"}`} description={selectedRepaymentLoan?.groupId ? `This payment will also increase ${groupNames.get(selectedRepaymentLoan.groupId) ?? "the savings group"}'s balance.` : "Payments clear fees, then interest, then principal."} submitLabel="Record repayment" pending={saving} error={status.startsWith("Failed") ? status : undefined} onSubmit={(event) => recordMovement(event, "repay")} onClose={() => setRepayOpen(false)}>
-        <MovementFields prefix="repay" form={repayForm} setForm={setRepayForm} accounts={accountsFor(selectedRepaymentLoan)} />
+      <FormDialog open={repayOpen} title={`Repay ${selectedRepaymentLoan?.creditorName ?? "loan"}`} description={selectedRepaymentLoan?.groupId ? `This payment will also increase ${groupNames.get(selectedRepaymentLoan.groupId) ?? "the savings group"}'s balance.` : "Payments clear fees, then interest, then principal."} submitLabel="Record repayment" pending={saving} error={problem} onSubmit={(event) => recordMovement(event, "repay")} onClose={() => setRepayOpen(false)}>
+        <MovementFields prefix="repay" form={repayForm} setForm={setRepayForm} accounts={accountsFor(selectedRepaymentLoan)} currency={currencyOf(selectedRepaymentLoan)} />
         {selectedRepaymentLoan ? <p className="mt-4 rounded-md border border-outline bg-surface-soft p-3 text-sm text-on-surface-soft">Outstanding: {formatMoney(selectedRepaymentLoan.totalRemainingBalance, currencyOf(selectedRepaymentLoan))}. The suggested amount pays it off in full; you can enter a partial payment.</p> : null}
       </FormDialog>
 
-      <FormDialog open={borrowOpen} title="Record more money from this loan" description="Adds money to your selected account and increases the loan principal." submitLabel="Record money received" pending={saving} error={status.startsWith("Failed") ? status : undefined} onSubmit={(event) => recordMovement(event, "borrow")} onClose={() => setBorrowOpen(false)}><MovementFields prefix="borrow" form={borrowForm} setForm={setBorrowForm} accounts={accountsFor(loans.find((loan) => loan.id === borrowForm.loanId))} /></FormDialog>
+      <FormDialog open={borrowOpen} title="Record more money from this loan" description="Adds money to your selected account and increases the loan principal." submitLabel="Record money received" pending={saving} error={problem} onSubmit={(event) => recordMovement(event, "borrow")} onClose={() => setBorrowOpen(false)}><MovementFields prefix="borrow" form={borrowForm} setForm={setBorrowForm} accounts={accountsFor(loans.find((loan) => loan.id === borrowForm.loanId))} currency={currencyOf(loans.find((loan) => loan.id === borrowForm.loanId))} /></FormDialog>
     </section>
   );
 }
 
 type MovementForm = ReturnType<typeof blankMovement>;
-function MovementFields({ prefix, form, setForm, accounts }: { prefix: string; form: MovementForm; setForm: React.Dispatch<React.SetStateAction<MovementForm>>; accounts: Account[] }) {
-  return <div className="grid gap-4"><div className="splitFields"><MoneyField id={`${prefix}-amount`} label="Amount" value={form.amount} onChange={(amount) => setForm((current) => ({ ...current, amount }))} required /><div className="field"><label htmlFor={`${prefix}-account`}>{prefix === "repay" ? "Pay from" : "Send money to"}</label><AccountSelect id={`${prefix}-account`} accounts={accounts} value={form.cashAccountId} onChange={(cashAccountId) => setForm((current) => ({ ...current, cashAccountId }))} /></div></div><div className="splitFields"><div className="field"><label htmlFor={`${prefix}-date`}>Date</label><input id={`${prefix}-date`} type="date" value={form.transactionDate} onChange={(event) => setForm((current) => ({ ...current, transactionDate: event.target.value }))} required /></div><MoneyField id={`${prefix}-fee`} label="Transaction fee (optional)" value={form.transactionFee} onChange={(transactionFee) => setForm((current) => ({ ...current, transactionFee }))} /></div><div className="field"><label htmlFor={`${prefix}-note`}>Note (optional)</label><input id={`${prefix}-note`} value={form.note} onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))} /></div></div>;
+function MovementFields({ prefix, form, setForm, accounts, currency }: { prefix: string; form: MovementForm; setForm: React.Dispatch<React.SetStateAction<MovementForm>>; accounts: Account[]; currency: string }) {
+  return <div className="grid gap-4"><div className="splitFields"><MoneyField id={`${prefix}-amount`} label="Amount" value={form.amount} onChange={(amount) => setForm((current) => ({ ...current, amount }))} required /><div className="field"><label htmlFor={`${prefix}-account`}>{prefix === "repay" ? "Pay from" : "Send money to"}</label><AccountSelect id={`${prefix}-account`} accounts={accounts} value={form.cashAccountId} onChange={(cashAccountId) => setForm((current) => ({ ...current, cashAccountId }))} />{accounts.length === 0 ? <span className="muted">This loan is in {currency}, and you have no {currency} cash or bank account yet. <Link href="/settings/accounts">Create one in Settings</Link>.</span> : null}</div></div><div className="splitFields"><div className="field"><label htmlFor={`${prefix}-date`}>Date</label><input id={`${prefix}-date`} type="date" value={form.transactionDate} onChange={(event) => setForm((current) => ({ ...current, transactionDate: event.target.value }))} required /></div><MoneyField id={`${prefix}-fee`} label="Transaction fee (optional)" value={form.transactionFee} onChange={(transactionFee) => setForm((current) => ({ ...current, transactionFee }))} /></div><div className="field"><label htmlFor={`${prefix}-note`}>Note (optional)</label><input id={`${prefix}-note`} value={form.note} onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))} /></div></div>;
 }
 
 function InterestFields({ prefix, ratePct, termMonths, onRateChange, onTermChange }: { prefix: string; ratePct: string; termMonths: string; onRateChange: (value: string) => void; onTermChange: (value: string) => void }) {

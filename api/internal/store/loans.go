@@ -738,7 +738,21 @@ func checkLoanCurrency(loanCurrency, movementCurrency string) error {
 type LoanCurrencyError struct{ Currency string }
 
 func (e LoanCurrencyError) Error() string {
-	return fmt.Sprintf("this loan is in %s, so choose one of your accounts in %s", e.Currency, e.Currency)
+	return fmt.Sprintf("this loan is in %s, so choose one of your cash or bank accounts in %s", e.Currency, e.Currency)
+}
+
+// CheckMovementCurrency applies the same rule to an entry that names a loan but
+// is not recorded through this store.
+func (s *LoanStore) CheckMovementCurrency(ctx context.Context, userID, loanID, currency string) error {
+	loan, err := s.getLoan(ctx, userID, loanID)
+	if err != nil {
+		return err
+	}
+	loanCurrency, err := s.loanCurrency(ctx, loan)
+	if err != nil {
+		return err
+	}
+	return checkLoanCurrency(loanCurrency, currency)
 }
 
 func (s *LoanStore) summaryForLoan(ctx context.Context, loan Loan) (LoanSummary, error) {
