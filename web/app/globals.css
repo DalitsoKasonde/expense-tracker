@@ -3694,6 +3694,28 @@ a.card:hover {
 .planNotice .planMenu { width: 210px; }
 .planMenu button > span { color: var(--text-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
 
+/* --- Calendar --- */
+.monthColumns { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 24px 32px; }
+.monthNames,
+.monthDays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.monthNames { padding-bottom: 8px; color: var(--text-muted); font-size: 12px; font-weight: 600; text-align: center; }
+.monthDays { border-top: 2px solid var(--primary); }
+.monthDays > li { display: grid; min-width: 0; min-height: 56px; align-content: start; justify-items: center; gap: 4px; padding: 4px 2px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.monthDays > li:hover { background: var(--tint); }
+.monthDays > .is-today { background: var(--surface-muted); }
+.monthDays > .is-over { box-shadow: inset 0 0 0 2px var(--highlight); }
+.monthDay { display: grid; width: 32px; height: 32px; place-items: center; border-radius: var(--radius-full); color: var(--text-strong); font-size: 14px; font-weight: 600; }
+.is-outside .monthDay { color: var(--text-muted); font-weight: 400; }
+.is-today .monthDay { color: var(--accent); font-weight: 700; }
+.monthDay[aria-pressed="true"] { background: var(--action); color: var(--action-contrast); }
+.monthDays > li:has([aria-disabled="true"]) { cursor: not-allowed; opacity: 0.45; }
+/* A dot until there is room for the words. */
+.monthItems { display: flex; min-width: 0; justify-content: center; gap: 3px; }
+.monthItem { overflow: hidden; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--primary); color: transparent; font-size: 0; }
+.monthItem.is-money { background: var(--investment); }
+.monthItem.is-finished { background: var(--border-strong); }
+.monthMore { display: none; }
+
 .appShell .taskRow.habitTick { min-height: 48px; }
 .habitMarks { display: flex; flex: none; gap: 3px; }
 .habitMarks > span { width: 5px; height: 15px; border-radius: 2px; background: var(--surface-strong); }
@@ -3859,6 +3881,16 @@ a.card:hover {
   .appShell .weekTask { display: grid; align-items: start; gap: 8px; padding: 10px 12px; }
   .weekDays .planTitleLink { font-size: 13px; }
   .weekDays > li:nth-child(-n + 4) .planMenu { right: auto; left: 0; }
+  .monthColumns { grid-template-columns: minmax(0, 1fr) 280px; }
+  .monthDays > li { min-height: 112px; justify-items: stretch; padding: 6px; border-right: 1px solid var(--border); }
+  .monthDays > li:nth-child(7n) { border-right: 0; }
+  .monthItems { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .monthItem { width: auto; height: auto; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--primary-soft); color: var(--text-strong); font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .monthItem[draggable="true"] { cursor: grab; }
+  .monthItem.is-money { background: var(--investment-soft); color: var(--investment); }
+  .monthItem.is-late { background: var(--negative-soft); color: var(--negative); }
+  .monthItem.is-finished { background: none; color: var(--text-muted); text-decoration: line-through; }
+  .monthMore { display: block; padding: 0 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
 }
 
 @media (max-width: 899px) {

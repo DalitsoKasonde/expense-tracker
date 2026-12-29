@@ -314,6 +314,15 @@ export function WeekIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function CalendarIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M8.5 3v4M15.5 3v4" />
+    </svg>
+  );
+}
+
 export function HabitsIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...outline} {...props}>

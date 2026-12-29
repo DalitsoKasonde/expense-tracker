@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Calendar is new: a month at a time, with your tasks on the day you planned or have to finish them, the days your projects are due, and the days your bonds are expected to pay. Drag a task to another day, or use Move. On a phone it is at the top of Today
 - Administrators: an encrypted backup is made every night, old ones are cleared out, and you are emailed if a day is missed. Backups you make by hand are never deleted
 - A goal can have money: say how much you need, or attach savings goals you already have, and put money in from the goal itself. The board and Today show how much is saved. Deleting a goal leaves its money where it is
 - The target of savings attached to a goal can be changed
