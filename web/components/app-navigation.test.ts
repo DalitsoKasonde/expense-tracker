@@ -10,8 +10,8 @@ describe("the menu", () => {
     expect(mainNavigation.map((item) => item.label)).toEqual(["Today", "Projects", "Tasks", "Notes", "Money"]);
   });
 
-  it("lists Goals beside Today where there is room", () => {
-    expect(sidebarNavigation.map((item) => item.label)).toEqual(["Today", "Goals", "Projects", "Tasks", "Notes", "Money"]);
+  it("lists the pages of the day beside Today where there is room", () => {
+    expect(sidebarNavigation.map((item) => item.label)).toEqual(["Today", "Week", "Goals", "Habits", "Projects", "Tasks", "Notes", "Money"]);
   });
 
   it("only leads to pages that exist", () => {

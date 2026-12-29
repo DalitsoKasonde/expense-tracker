@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  changedPart, daySummary, dueText, greeting, groupByDate, neighbours, noteName, planningDate, planningHour, shortDate, splitNote, whenSaved, type Task,
-} from "./planning";
+import { changedPart, daySummary, dueText, greeting, groupByDate, neighbours, noteName, planningDate, planningHour, shortDate, splitNote, whenSaved, type Task, mondayOf, weekScore, type PlannedDay } from "./planning";
 
 const TODAY = "2026-12-29";
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -81,4 +79,22 @@ it("picks out only the words that differ between two versions", () => {
   expect(parts.before + parts.changed + parts.after).toBe(theirs);
   const far = `${"word ".repeat(50)}end`;
   expect(changedPart(far, `${"word ".repeat(50)}stop`)).toMatchObject({ before: expect.stringMatching(/^…/), changed: "end" });
+});
+
+it("knows a week by its Monday", () => {
+  expect(["2026-12-28", "2026-12-29", "2027-01-03", "2027-01-04"].map(mondayOf)).toEqual(["2026-12-28", "2026-12-28", "2026-12-28", "2027-01-04"]);
+});
+
+it("compares a week only with one that had a plan, and never rounds up to all of it", () => {
+  const days = (before: [number, number], now: [number, number], unfinished: [number, number] = [0, 0]): PlannedDay[] => Array.from({ length: 14 }, (_, index) => {
+    const [tasksDone, tasksPlanned] = index === 0 ? before : index === 12 ? now : index === 13 ? unfinished : [0, 0];
+    return { date: "", tasksDone, tasksPlanned, habitsKept: 0, habitsDue: 0 };
+  });
+  expect(weekScore(days([0, 0], [1, 2]))).toMatchObject({ percent: 50, change: "" });
+  expect(weekScore(days([1, 2], [0, 0]))).toMatchObject({ percent: null, change: "" });
+  expect(weekScore(days([51, 100], [1, 2]))).toMatchObject({ percent: 50, change: "1 point down on last week" });
+  expect(weekScore(days([1, 2], [2, 4]))).toMatchObject({ change: "the same as last week" });
+  // A day that has only begun is not a fall.
+  expect(weekScore(days([2, 2], [2, 2], [0, 2]))).toMatchObject({ percent: 50, change: "the same as last week" });
+  expect(weekScore(days([0, 0], [299, 300]))).toMatchObject({ percent: 99 });
 });

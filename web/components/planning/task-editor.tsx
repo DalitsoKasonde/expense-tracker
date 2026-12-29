@@ -89,7 +89,8 @@ export function TaskEditor({ id }: { id: string }) {
             {() => <Segmented label="Status" options={STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }))} value={task.status} onChange={(status) => set({ status })} />}
           </Field>
           <SwitchRow label="Work on it today" hint={chosen ? "On today's list" : undefined} checked={chosen} onChange={(on) => set({ focusDate: on ? today : null })} />
-          <DueDate value={task.dueDate} onChange={(dueDate) => set({ dueDate })} />
+          <DateField label="Day to do it" value={task.focusDate} onChange={(focusDate) => set({ focusDate })} />
+          <DateField label="Due date" value={task.dueDate} onChange={(dueDate) => set({ dueDate })} />
           {isSubtask ? null : (
             <Field label="Project">
               {({ id: field }) => <ProjectSelect id={field} value={task.projectId ?? ""} name={task.projectName} onChange={(projectId) => set({ projectId })} />}
@@ -120,11 +121,11 @@ export function TaskEditor({ id }: { id: string }) {
 }
 
 /** Saved on leaving the field: a date typed digit by digit is several other dates first. */
-function DueDate({ value, onChange }: { value: string | null; onChange: (value: string) => void }) {
+function DateField({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   useEffect(() => setTyped(null), [value]);
   return (
-    <Field label="Due date">
+    <Field label={label}>
       {(props) => (
         <Input {...props} type="date" value={typed ?? value ?? ""} onChange={(event) => setTyped(event.target.value)}
           onBlur={() => { if (typed !== null && typed !== (value ?? "")) onChange(typed); }} />
@@ -158,11 +159,12 @@ function Subtasks({ task, change }: { task: TaskDetail; change: ReturnType<typeo
           event.preventDefault();
           if (adding) return;
           setAdding(true);
-          const { saved } = await change("/v1/tasks", { method: "POST", key: key.current, body: { title, parentId: task.id } });
+          const answer = await change("/v1/tasks", { method: "POST", key: key.current, body: { title, parentId: task.id } });
           setAdding(false);
-          if (!saved) return;
+          // Refused, the key may belong to one whose answer was lost.
+          if (answer.saved || answer.refused) key.current = newIdempotencyKey();
+          if (!answer.saved) return;
           setTitle("");
-          key.current = newIdempotencyKey();
         }}
       >
         <Input aria-label="Add a subtask" placeholder="Add a subtask" required maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} />

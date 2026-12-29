@@ -145,11 +145,12 @@ function Steps({ goal, change }: { goal: GoalDetail; change: Change }) {
             event.preventDefault();
             if (adding) return;
             setAdding(true);
-            const { saved } = await change("/v1/goal-steps", { method: "POST", key: key.current, body: { title, goalId: goal.id } });
+            const answer = await change("/v1/goal-steps", { method: "POST", key: key.current, body: { title, goalId: goal.id } });
             setAdding(false);
-            if (!saved) return;
+            // Refused, the key may belong to one whose answer was lost.
+            if (answer.saved || answer.refused) key.current = newIdempotencyKey();
+            if (!answer.saved) return;
             setTitle("");
-            key.current = newIdempotencyKey();
           }}
         >
           <Input aria-label="Add a step" placeholder="Add a step" required maxLength={300} value={title} onChange={(event) => setTitle(event.target.value)} />

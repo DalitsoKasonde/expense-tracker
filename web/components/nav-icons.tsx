@@ -306,6 +306,22 @@ export function VisionIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function WeekIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M6 19v-6M12 19V5M18 19v-9" />
+    </svg>
+  );
+}
+
+export function HabitsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="m17 3 3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4" />
+    </svg>
+  );
+}
+
 export function PhotoIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...outline} {...props}>
@@ -328,6 +344,14 @@ export function CheckIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...outline} strokeWidth={3} {...props}>
       <path d="m6 12.5 4 4 8-9" />
+    </svg>
+  );
+}
+
+export function CloseIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M7 7l10 10M17 7 7 17" />
     </svg>
   );
 }

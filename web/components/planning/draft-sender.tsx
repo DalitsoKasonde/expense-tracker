@@ -58,13 +58,14 @@ export function DraftSender() {
 
   if (!stuck) return null;
   const [kind, id] = stuck.split(":");
-  const href = stuck.startsWith(NEW_NOTE) ? "/notes" : kind === "goal" ? `/vision/${id}` : `/${kind}s/${id}`;
+  const name = kind === "week" ? "weekly review" : kind;
+  const href = stuck.startsWith(NEW_NOTE) ? "/notes" : kind === "goal" ? `/vision/${id}` : kind === "week" ? `/week?of=${id}` : `/${kind}s/${id}`;
   // Already in front of the person there.
   if (pathname === href) return null;
   return (
     <p role="status" className="draftNotice">
-      Words you typed in a {kind} on this device are not saved yet, and need you to look at them.{" "}
-      <Link href={href as Route} className="planLink">{href === "/notes" ? "See your notes" : `Open the ${kind}`}</Link>
+      Words you typed in a {name} on this device are not saved yet, and need you to look at them.{" "}
+      <Link href={href as Route} className="planLink">{href === "/notes" ? "See your notes" : `Open the ${name}`}</Link>
     </p>
   );
 }

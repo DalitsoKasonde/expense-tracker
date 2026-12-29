@@ -44,10 +44,10 @@ describe("Expenses navigation", () => {
     expect(mocks.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("reaches Goals from the top of Today on a phone", () => {
-    mocks.path = "/vision";
+  it.each([["Week", "/week"], ["Goals", "/vision"], ["Habits", "/habits"]])("reaches %s from the top of Today on a phone", (name, path) => {
+    mocks.path = path;
     render(<><BottomNav /><SectionTabs /></>);
-    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
     for (const link of screen.getAllByRole("link", { name: "Today" })) expect(link).not.toHaveAttribute("aria-current", "page");
   });
 

@@ -34,6 +34,8 @@ func writePlanningError(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "this task was changed somewhere else since you opened it", http.StatusConflict)
 	case errors.Is(err, store.ErrGoalChanged):
 		http.Error(w, "this goal was changed somewhere else since you opened it", http.StatusConflict)
+	case errors.Is(err, store.ErrReviewChanged):
+		http.Error(w, "this was changed somewhere else since you opened it", http.StatusConflict)
 	case errors.Is(err, store.ErrIdempotencyKeyReused):
 		http.Error(w, "this was already saved, before you changed it", http.StatusConflict)
 	case errors.As(err, &validation):
@@ -215,9 +217,10 @@ func (s *Server) deletePlanned(remove func(context.Context, string, string) erro
 
 func (s *Server) registerPlanningRoutes(router chi.Router) {
 	plan := s.planning
+	today := func() string { return dashboardAsOf(s.now()).Format(time.DateOnly) }
 
 	router.Get("/v1/today", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
-		return plan.Today(r.Context(), userID, dashboardAsOf(s.now()).Format(time.DateOnly))
+		return plan.Today(r.Context(), userID, today())
 	}))
 
 	router.Get("/v1/projects", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
@@ -254,7 +257,9 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	router.Get("/v1/tasks/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
 		return plan.Task(r.Context(), userID, id)
 	}))
-	router.Patch("/v1/tasks/{id}", updatePlanned(s, plan.UpdateTask))
+	router.Patch("/v1/tasks/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.TaskInput) (store.TaskDetail, error) {
+		return plan.UpdateTask(ctx, userID, id, today(), input)
+	}))
 	router.Delete("/v1/tasks/{id}", s.deletePlanned(plan.DeleteTask))
 	router.Post("/v1/tasks/{id}/move", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
 		to, err := readBody[struct {
@@ -305,6 +310,41 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	router.Post("/v1/goal-steps", createPlanned(s, plan.CreateGoalStep, plan.GoalOfStep))
 	router.Patch("/v1/goal-steps/{id}", updatePlanned(s, plan.UpdateGoalStep))
 	router.Delete("/v1/goal-steps/{id}", s.deletePlanned(plan.DeleteGoalStep))
+
+	findHabit := func(ctx context.Context, userID, id string) (store.Habit, error) {
+		return plan.Habit(ctx, userID, id, today())
+	}
+	router.Get("/v1/habits", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		return plan.Habits(r.Context(), userID, today())
+	}))
+	router.Post("/v1/habits", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.HabitInput) (string, error) {
+		return plan.CreateHabit(ctx, tx, userID, today(), input)
+	}, findHabit))
+	router.Patch("/v1/habits/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.HabitInput) (store.Habit, error) {
+		return plan.UpdateHabit(ctx, userID, id, today(), input)
+	}))
+	router.Delete("/v1/habits/{id}", s.deletePlanned(plan.DeleteHabit))
+	router.Post("/v1/habits/{id}/days", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		day, err := readBody[struct {
+			Date string `json:"date"`
+			Kept bool   `json:"kept"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		return plan.KeepHabit(r.Context(), userID, id, today(), day.Date, day.Kept)
+	}))
+
+	router.Get("/v1/week", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		return plan.Week(r.Context(), userID, today())
+	}))
+	// Named by the date of its Monday.
+	router.Get("/v1/weeks/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		return plan.WeekReview(r.Context(), userID, id, today())
+	}))
+	router.Patch("/v1/weeks/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.WeekReviewInput) (store.WeekReview, error) {
+		return plan.UpdateWeekReview(ctx, userID, id, today(), input)
+	}))
 
 	// Without a goal in the address, the photo is the one at the top of Today.
 	router.Post("/v1/today/photo", s.setPhoto())

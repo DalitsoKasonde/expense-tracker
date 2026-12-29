@@ -40,6 +40,13 @@ describe("sending what was typed and left", () => {
     expect(allDrafts()).toEqual({});
   });
 
+  it("never drops the words about a week, which nobody can have deleted", async () => {
+    writeDraft("week:2026-12-28", draft({ fields: { review: "Slept well" }, base: { review: "" } }));
+    call.mockRejectedValue(refuse(404));
+    await send();
+    expect(allDrafts()["week:2026-12-28"]).toMatchObject({ fields: { review: "Slept well" }, stuck: true });
+  });
+
   it("keeps two unsent new notes apart, each under its own key", async () => {
     writeDraft("note:new:a", draft({ fields: { body: "One" }, projectId: "p" }));
     writeDraft("note:new:b", draft({ fields: { title: "Two" } }));

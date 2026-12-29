@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Week is new: how much of what you planned you did over the last seven days, what you spent, a place to write what went well, and the next seven days with your tasks on them. Drag a task to another day, or use Move
+- A day you had planned a task for still counts it as missed after you move the task on
+- Habits is new: small things to repeat every day. Tick them on Today, correct any of the last seven days, and see how many days in a row you have kept each one
+- Today shows your week and your habits. Projects, notes and money are now below them
+- A task has a day to do it as well as a due date, so you can plan it for later in the week
 - Goals is new: a board of what you are working towards, each with your own photo, why it matters and the steps to get there. On a phone it is at the top of Today, which also shows your goals. Savings targets are still under Money › More, now called Savings goals
 - You can put your own photo at the top of Today
 - Photos are made smaller on your device before they are sent, without the place they were taken. Only you can open them, and they are part of the backups

@@ -1,4 +1,4 @@
-/** Projects, tasks and notes as the API sends them, and how they read on screen. */
+/** Projects, tasks, notes, goals, habits and weeks as the API sends them, and how they read on screen. */
 
 export type Area = "personal" | "work";
 export type TaskStatus = "todo" | "doing" | "done";
@@ -74,6 +74,34 @@ export type Goal = {
 export type GoalStep = { id: string; title: string; done: boolean };
 export type GoalDetail = Goal & { steps: GoalStep[] };
 
+export type Habit = {
+  id: string;
+  name: string;
+  /** Days in a row, up to today or to yesterday while today is still open. */
+  streak: number;
+  /** The last seven days, oldest first, ending today. */
+  days: boolean[];
+};
+
+export type HabitList = { date: string; habits: Habit[] };
+
+export type PlannedDay = { date: string; tasksDone: number; tasksPlanned: number; habitsKept: number; habitsDue: number };
+
+export type Week = {
+  date: string;
+  /** Fourteen days, oldest first, ending today: this week and the one before. */
+  days: PlannedDay[];
+  /** Today and the six days after it. */
+  ahead: Array<{ date: string; tasks: Task[] }>;
+  earlier: Task[];
+  hasMoreTasks: boolean;
+  spent: number;
+  currency: string;
+};
+
+/** `week` is the date of its Monday. */
+export type WeekReview = { week: string; review: string; updatedAt: string | null };
+
 export type TodayPlan = {
   date: string;
   focus: Task[];
@@ -83,9 +111,11 @@ export type TodayPlan = {
   hasMoreTasks: boolean;
   projects: Project[];
   notes: NoteSummary[];
-  /** Both are missing from an answer saved before the API sent them. */
+  /** These are missing from an answer saved before the API sent them. */
   goals?: Goal[];
   photoId?: string | null;
+  habits?: Habit[];
+  days?: PlannedDay[];
 };
 
 export function stepsText({ doneStepCount, stepCount }: Pick<Goal, "doneStepCount" | "stepCount">) {
@@ -122,6 +152,24 @@ function formatDate(date: string, options: Intl.DateTimeFormatOptions) {
     .filter((part) => part.type !== "literal")
     .map((part) => part.value)
     .join(" ");
+}
+
+export function addDays(date: string, days: number) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The Monday of the week a date is in, which is what the week is known by. */
+export function mondayOf(date: string) {
+  return addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+}
+
+/** "Today", or "Wed". */
+export function dayName(date: string, today: string, weekday: "short" | "long" = "short") {
+  return date === today ? "Today" : formatDate(date, { weekday });
+}
+
+export function dayAndMonth(date: string) {
+  return formatDate(date, { day: "numeric", month: "long" });
 }
 
 export function longDate(date: string) {
@@ -195,6 +243,43 @@ export function groupByDate(tasks: Task[], today: string): TaskGroup[] {
 export function greeting(hour: number) {
   if (hour < 4 || hour >= 17) return "Good evening";
   return hour < 12 ? "Good morning" : "Good afternoon";
+}
+
+export type Score = { tasksDone: number; tasksPlanned: number; habitsKept: number; habitsDue: number; /** Of everything planned, or null when nothing was. */ percent: number | null };
+
+export function scoreOf(days: PlannedDay[]): Score {
+  const total = (field: Exclude<keyof PlannedDay, "date">) => days.reduce((sum, day) => sum + day[field], 0);
+  const score = { tasksDone: total("tasksDone"), tasksPlanned: total("tasksPlanned"), habitsKept: total("habitsKept"), habitsDue: total("habitsDue") };
+  const done = score.tasksDone + score.habitsKept;
+  const planned = score.tasksPlanned + score.habitsDue;
+  // Rounded, but never to all of it while something is left.
+  return { ...score, percent: planned ? (done === planned ? 100 : Math.min(99, Math.round((done / planned) * 100))) : null };
+}
+
+/** How the seven days up to today went, and whether they are going better than the week before. */
+export function weekScore(days: PlannedDay[]): Score & { change: string } {
+  const now = scoreOf(days.slice(-7));
+  // Today is not over, so every morning would look like a fall. The six days
+  // that are over are compared with the same six a week before.
+  const { percent: lately } = scoreOf(days.slice(-7, -1));
+  const { percent: before } = scoreOf(days.slice(-14, -8));
+  if (lately === null || before === null) return { ...now, change: "" };
+  const points = lately - before;
+  const size = `${Math.abs(points)} ${Math.abs(points) === 1 ? "point" : "points"}`;
+  return { ...now, change: points ? `${size} ${points > 0 ? "up" : "down"} on last week` : "the same as last week" };
+}
+
+/** "1 of 3 tasks, 1 of 5 habits", leaving out what there was none of. */
+export function dayScore(day: PlannedDay) {
+  const part = (done: number, planned: number, one: string) => (planned ? `${done} of ${planned} ${planned === 1 ? one : `${one}s`}` : "");
+  return [part(day.tasksDone, day.tasksPlanned, "task"), part(day.habitsKept, day.habitsDue, "habit")].filter(Boolean).join(", ") || "nothing planned";
+}
+
+/** "One of five kept today." */
+export function habitSummary(habits: Habit[]) {
+  const kept = habits.filter((habit) => habit.days.at(-1)).length;
+  if (kept === habits.length) return kept === 1 ? "Kept today." : `All ${inWords(kept).toLowerCase()} kept today.`;
+  return `${inWords(kept)} of ${inWords(habits.length).toLowerCase()} kept today.`;
 }
 
 const WORDS = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
