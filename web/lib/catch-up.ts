@@ -10,6 +10,8 @@
  * Everything here is pure so the rules can be tested without a browser.
  */
 
+import { personalKey } from "./device-user";
+
 export type CatchUpKind = "expense_living" | "income_earned";
 
 export type CatchUpRow = {
@@ -173,7 +175,8 @@ function isRow(value: unknown): value is CatchUpRow {
  */
 export function loadDraft(): CatchUpRow[] {
   try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
+    const storageKey = personalKey(DRAFT_KEY);
+    const raw = storageKey ? window.localStorage.getItem(storageKey) : null;
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter(isRow).map((row) => ({ ...row, error: undefined })) : [];
@@ -184,9 +187,11 @@ export function loadDraft(): CatchUpRow[] {
 
 export function saveDraft(rows: CatchUpRow[]) {
   try {
+    const storageKey = personalKey(DRAFT_KEY);
+    if (!storageKey) return;
     const worth = rows.filter((row) => !isBlankRow(row));
-    if (worth.length) window.localStorage.setItem(DRAFT_KEY, JSON.stringify(worth));
-    else window.localStorage.removeItem(DRAFT_KEY);
+    if (worth.length) window.localStorage.setItem(storageKey, JSON.stringify(worth));
+    else window.localStorage.removeItem(storageKey);
   } catch {
     // The draft is a convenience; the sheet still works without it.
   }

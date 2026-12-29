@@ -1,3 +1,5 @@
+import { deviceUser } from "./device-user";
+
 const DB_NAME = "expense_tracker_offline";
 const DB_VERSION = 1;
 
@@ -21,6 +23,8 @@ export interface PendingTransactionPayload {
 
 export interface OfflineCacheEntry {
   key: string;
+  /** Whose response it is. Missing on ones saved before owners were kept. */
+  userId?: string;
   data: JsonValue;
   timestamp: number;
 }
@@ -80,18 +84,20 @@ export function initDb(): Promise<IDBDatabase> {
   return dbPromise as Promise<IDBDatabase>;
 }
 
-export async function getCachedData<T>(key: string): Promise<T | null> {
+function cacheKey(userId: string, path: string) {
+  return `${userId}|${path}`;
+}
+
+/** This person's saved copy of a response, with when it was saved. */
+export async function getCachedData<T>(userId: string, path: string): Promise<{ data: T; timestamp: number } | null> {
   try {
     const db = await initDb();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction("cache", "readonly");
-      const store = transaction.objectStore("cache");
-      const request = store.get(key);
-
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction("cache", "readonly").objectStore("cache").get(cacheKey(userId, path));
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const result = request.result as OfflineCacheEntry | undefined;
-        resolve(result ? (result.data as T) : null);
+        resolve(result ? { data: result.data as T, timestamp: result.timestamp } : null);
       };
     });
   } catch (error) {
@@ -100,24 +106,49 @@ export async function getCachedData<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function setCachedData(key: string, data: JsonValue): Promise<void> {
+export async function setCachedData(userId: string, path: string, data: JsonValue): Promise<void> {
   try {
     const db = await initDb();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction("cache", "readwrite");
-      const store = transaction.objectStore("cache");
-      const entry: OfflineCacheEntry = {
-        key,
-        data,
-        timestamp: Date.now(),
-      };
-      const request = store.put(entry);
-
+    // Asked here, with nothing awaited before the write: a response can arrive
+    // after its owner has signed out, and must not put back what that cleared.
+    if (deviceUser() !== userId) return;
+    await new Promise<void>((resolve, reject) => {
+      const entry: OfflineCacheEntry = { key: cacheKey(userId, path), userId, data, timestamp: Date.now() };
+      const request = db.transaction("cache", "readwrite").objectStore("cache").put(entry);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve();
     });
   } catch (error) {
     console.error("IndexedDB setCachedData error:", error);
+  }
+}
+
+/**
+ * Drops every saved response except these people's.
+ *
+ * Includes responses saved before they were filed by person. The database
+ * version stays at 1 on purpose: raising it would block while an older tab is
+ * open, and with it the queue that keeps offline entries.
+ */
+export async function deleteCachedDataExcept(userIds: string[]): Promise<void> {
+  try {
+    const db = await initDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("cache", "readwrite");
+      const request = transaction.objectStore("cache").openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const { userId } = cursor.value as OfflineCacheEntry;
+        if (!userId || !userIds.includes(userId)) cursor.delete();
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } catch (error) {
+    console.error("IndexedDB deleteCachedDataExcept error:", error);
   }
 }
 

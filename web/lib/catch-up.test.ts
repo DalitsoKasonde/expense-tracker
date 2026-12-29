@@ -151,7 +151,7 @@ describe("the draft", () => {
   let store: Map<string, string>;
 
   beforeEach(() => {
-    store = new Map();
+    store = new Map([["expenses.deviceUser", "me"]]);
     Object.defineProperty(window, "localStorage", {
       configurable: true,
       value: {
@@ -168,7 +168,7 @@ describe("the draft", () => {
   });
 
   it("ignores a stored value that is not ours", () => {
-    store.set("expenses.catchUpDraft", JSON.stringify([{ id: 1 }, "junk"]));
+    store.set("expenses.catchUpDraft:me", JSON.stringify([{ id: 1 }, "junk"]));
     expect(loadDraft()).toEqual([]);
   });
 
