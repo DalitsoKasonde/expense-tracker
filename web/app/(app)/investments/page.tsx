@@ -144,7 +144,7 @@ export default function InvestmentsPage() {
 
   return (
     <PageShell>
-      <Breadcrumbs items={[{ label: "Home", href: "/today" }, { label: "Portfolio" }]} />
+      <Breadcrumbs items={[{ label: "Money", href: "/finance" }, { label: "Portfolio" }]} />
       <PageHeader
         eyebrow="Portfolio"
         title="Investments"

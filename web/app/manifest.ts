@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Expenses",
     description: "A clear view of your money, accounts, goals, and investments.",
     id: "/",
-    start_url: "/today",
+    start_url: "/start",
     scope: "/",
     display: "standalone",
     orientation: "any",
@@ -38,8 +38,15 @@ export default function manifest(): MetadataRoute.Manifest {
       {
         name: "Today",
         short_name: "Today",
-        description: "Open your daily money overview",
+        description: "See what you chose for today",
         url: "/today",
+        icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "Money",
+        short_name: "Money",
+        description: "Open your money overview",
+        url: "/finance",
         icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
       },
       {

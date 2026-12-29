@@ -239,3 +239,85 @@ export function BellIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+const outline = {
+  width: 20,
+  height: 20,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+} as const;
+
+/** Also the mark for "work on it today", wherever a task can be chosen. */
+export function TodayIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M5.6 18.4l1.1-1.1M17.3 6.7l1.1-1.1" />
+    </svg>
+  );
+}
+
+export function ProjectsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
+  );
+}
+
+export function TasksIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9" />
+      <path d="m9 11 3 3 8-9" />
+    </svg>
+  );
+}
+
+export function NotesIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M9 13h6M9 17h4" />
+    </svg>
+  );
+}
+
+export function FinanceIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <rect x="4" y="4" width="6" height="8" rx="1" />
+      <rect x="14" y="4" width="6" height="4" rx="1" />
+      <rect x="14" y="12" width="6" height="8" rx="1" />
+      <rect x="4" y="16" width="6" height="4" rx="1" />
+    </svg>
+  );
+}
+
+export function PinIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5" />
+    </svg>
+  );
+}
+
+export function CheckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} strokeWidth={3} {...props}>
+      <path d="m6 12.5 4 4 8-9" />
+    </svg>
+  );
+}
+
+export function BackIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="m15 5-7 7 7 7" />
+    </svg>
+  );
+}

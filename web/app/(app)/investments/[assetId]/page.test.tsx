@@ -124,7 +124,7 @@ describe("AssetDetailPage", () => {
     const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(trail).getByRole("link", { name: "Stocks" })).toHaveAttribute("href", "/investments/stocks");
     expect(within(trail).getAllByRole("listitem").map((item) => item.textContent?.replace(/^\//, "").trim())).toEqual([
-      "Home",
+      "Money",
       "Portfolio",
       "Stocks",
       "Zanaco",

@@ -40,10 +40,10 @@ export default function AppError({
           className="btn btn-ghost"
           type="button"
           onClick={() => {
-            window.location.href = "/today";
+            window.location.href = "/start";
           }}
         >
-          Go to dashboard
+          Go to the first screen
         </button>
       </div>
     </main>

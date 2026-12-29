@@ -38,7 +38,7 @@ export function VerifyEmailClient() {
     return (
       <div className="mt-6">
         <p className="statusText" role="status">Your email address is confirmed. Thank you.</p>
-        <Link href="/today" className="btn btn-primary btn-block mt-4">Go to Chuma</Link>
+        <Link href="/start" className="btn btn-primary btn-block mt-4">Go to Chuma</Link>
       </div>
     );
   }

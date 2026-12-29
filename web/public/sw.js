@@ -98,6 +98,9 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => {
           const pages = await caches.open(PAGE_CACHE);
           const cachedResponse = await pages.match(request);
+          // /start only asks the server which screen comes first, so there is
+          // never a copy of it. The one page always kept is Today.
+          if (!cachedResponse && url.pathname === "/start") return Response.redirect("/today", 302);
           return cachedResponse || new Response("Offline", {
             status: 503,
             headers: { "Content-Type": "text/plain" },

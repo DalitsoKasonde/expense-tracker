@@ -64,6 +64,17 @@ describe("the service worker", () => {
     expect(await worker.request(path, init)).toBe("Offline");
   });
 
+  it("opens Today when the first screen cannot be asked for", async () => {
+    const worker = startWorker();
+    worker.fetch.mockRejectedValue(new TypeError("offline"));
+    // jsdom's Response has no address of its own to redirect against.
+    const redirect = vi.spyOn(Response, "redirect").mockReturnValue(new Response("to Today"));
+    expect(await worker.request("/start", { mode: "navigate" })).toBe("to Today");
+    expect(redirect).toHaveBeenCalledWith("/today", 302);
+    expect(await worker.request("/finance", { mode: "navigate" })).toBe("Offline");
+    redirect.mockRestore();
+  });
+
   it("drops the pages an older version saved, and keeps its own on later starts", async () => {
     const worker = startWorker(["expenses-v0.4", "expenses-v0.5", "expenses-pages"]);
     await worker.activate();

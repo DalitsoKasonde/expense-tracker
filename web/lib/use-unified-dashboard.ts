@@ -41,6 +41,8 @@ export interface UnifiedDashboardData {
   borrowed: number;
   interestReceived: number;
   expense: number;
+  /** The part of `expense` dated today. Absent from responses cached before it existed. */
+  expenseToday?: number;
   livingExpense: number;
   debtInterestFees: number;
   debtPrincipal: number;

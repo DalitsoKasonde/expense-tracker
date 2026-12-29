@@ -97,6 +97,9 @@ func TestABackupRestoresToTheSameDatabase(t *testing.T) {
 		"accountId": wallet, "destinationAccountId": savings, "note": "Ndalama “za” sukulu — 50%\n\\ 🎒",
 	}), http.StatusCreated)
 	l.loan("Lender", "ZMW", wallet, 7_000)
+	house := l.plan("projects", fields{"name": "House"})
+	l.plan("tasks", fields{"title": "Measure", "parentId": l.plan("tasks", fields{"title": "Roof", "projectId": house})})
+	l.plan("notes", fields{"body": "K185 a pocket", "projectId": house})
 
 	databaseURL, key, directory := os.Getenv("TEST_DATABASE_URL"), base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)), t.TempDir()
 	server := &Server{db: l.db, admin: store.NewAdminStore(l.db), config: config.Config{

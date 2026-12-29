@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { useApiCall } from "@/lib/client-api";
 
@@ -66,6 +67,7 @@ export function EmailNotifications({
   onChange: (next: { emailDigestFrequency: DigestFrequency; emailMutedNotificationTypes: string[] }) => void;
 }) {
   const apiCall = useApiCall();
+  const { status: sessionStatus } = useSession();
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
 
@@ -75,6 +77,7 @@ export function EmailNotifications({
   const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
+    if (sessionStatus === "loading") return;
     void apiCallRef.current<NotificationCatalogue>("/v1/notifications/types")
       .then(setCatalogue)
       .catch(() => setCatalogue(null));
@@ -82,7 +85,7 @@ export function EmailNotifications({
     void apiCallRef.current<EmailDelivery[]>("/v1/user/emails")
       .then((result) => setDeliveries(result ?? []))
       .catch(() => setDeliveries([]));
-  }, []);
+  }, [sessionStatus]);
 
   function toggleType(type: string, wanted: boolean) {
     // The stored list is what a person turned OFF, so a ticked box means the

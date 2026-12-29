@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const session = await getAuthSession();
   if (!(await hasVerifiedSession(session))) redirect("/login");
-  if (session?.user?.role !== "system_admin") redirect("/today");
+  if (session?.user?.role !== "system_admin") redirect("/start");
   return (
     <div className="adminShell min-h-dvh">
       <header className="adminHeader print:hidden">

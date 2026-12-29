@@ -136,7 +136,7 @@ describe("guided onboarding", () => {
 
     render(<OnboardingPage />);
 
-    await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith("/today"));
+    await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith("/start"));
   });
 
   it("falls back to the accounts endpoint when an older API returns 404", async () => {

@@ -16,7 +16,7 @@ export default function AddPage() {
             router.back();
             return;
           }
-          router.push("/today");
+          router.push("/finance");
         }}
       />
     </PageShell>

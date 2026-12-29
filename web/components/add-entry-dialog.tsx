@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useApiCall } from "@/lib/client-api";
 import { notifyEntriesChanged } from "@/lib/entries-bus";
 import {
@@ -105,15 +105,21 @@ type AddEntryDialogProps = {
   open: boolean;
   onClose: () => void;
   onSaved?: (entry: SavedEntry) => void;
+  /** Called in place of `onClose` when it closes because the entry is recorded. */
+  onFinished?: () => void;
   // Opening straight onto a kind (and, for lending, the person it concerns) is
   // what lets a row action mean one click instead of re-picking what the row
   // already says. Omitted, the dialog still opens on the kind picker.
   initialEntryKind?: EntryKind;
   initialReceivableAccountId?: string;
   initialCounterpartyName?: string;
+  /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
+  tabs?: ReactNode;
+  /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
+  aside?: boolean;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initialReceivableAccountId, initialCounterpartyName }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -175,9 +181,10 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    const showing = open && !aside;
+    if (showing && !dialog.open) dialog.showModal();
+    if (!showing && dialog.open) dialog.close();
+  }, [open, aside]);
 
   useEffect(() => {
     if (!open || !session?.accessToken) {
@@ -829,7 +836,7 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
         document.getElementById("amount")?.focus();
         return;
       }
-      onClose();
+      (onFinished ?? onClose)();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Error creating entry");
     } finally {
@@ -855,14 +862,18 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
         <div className="mx-4 flex shrink-0 items-start justify-between gap-4 border-b border-outline py-4 sm:mx-6 sm:py-6">
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="add-entry-title" className="text-2xl font-semibold text-on-surface">Add entry</h2>
-              <span className="rounded-full bg-primary-softer px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] text-primary">
-                {formData.entryKind ? "Details" : "Choose type"}
-              </span>
+              <h2 id="add-entry-title" className="text-2xl font-semibold text-on-surface">{tabs ? "Add" : "Add entry"}</h2>
+              {tabs ? null : (
+                <span className="rounded-full bg-primary-softer px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] text-primary">
+                  {formData.entryKind ? "Details" : "Choose type"}
+                </span>
+              )}
             </div>
-            <p className="text-sm text-on-surface-soft">
-              Record money movement, debt, or an investment in one flow.
-            </p>
+            {tabs ? null : (
+              <p className="text-sm text-on-surface-soft">
+                Record money movement, debt, or an investment in one flow.
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -873,6 +884,8 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
             ×
           </button>
         </div>
+
+        {tabs ? <div className="mx-4 shrink-0 pt-4 sm:mx-6">{tabs}</div> : null}
 
         {!session || initializing ? <div className="p-4 py-8 text-sm text-on-surface-soft sm:p-6">Loading...</div> : null}
 

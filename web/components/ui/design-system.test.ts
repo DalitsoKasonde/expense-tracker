@@ -171,4 +171,16 @@ describe("design system invariants", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("lets the chosen theme and colour scheme reach the signed-in app", () => {
+    // Everything here once had light colours of its own, so Dark and Sonto
+    // could be chosen in Settings and changed nothing.
+    const signedIn = css.slice(css.indexOf("SIGNED-IN USER APPLICATION")).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(signedIn).toContain(".appShell {");
+    expect(signedIn.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) ?? []).toEqual([]);
+  });
+
+  it("gives every palette its own sky", () => {
+    expect(cssRules.match(/--sky-high:/g)).toHaveLength(4);
+  });
 });

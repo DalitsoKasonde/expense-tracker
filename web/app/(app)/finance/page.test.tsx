@@ -16,12 +16,12 @@ vi.mock("@/lib/use-unified-dashboard", () => ({
   }),
 }));
 
-import TodayPage from "./page";
+import FinancePage from "./page";
 
 beforeEach(() => { mocks.apiCall.mockReset().mockResolvedValue([]); });
 
 it("does not count money moved to savings as spent", async () => {
-  render(<TodayPage />);
+  render(<FinancePage />);
   expect(await screen.findByText("Left after spending")).toBeInTheDocument();
   expect(screen.getAllByText(/3,000\.00/).length).toBeGreaterThan(0);
   expect(screen.queryByText("Net cash flow")).not.toBeInTheDocument();
@@ -30,7 +30,7 @@ it("does not count money moved to savings as spent", async () => {
 it("asks for insights in the currency it labels them with", async () => {
   mocks.apiCall.mockImplementation((path: string) =>
     Promise.resolve(path === "/v1/dashboard/insights?currency=USD" ? { currency: "USD", freeCashFlow: 777700, alerts: ["Look at this"] } : []));
-  render(<TodayPage />);
+  render(<FinancePage />);
   expect(await screen.findByText(/7,777\.00/)).toBeInTheDocument();
   expect(screen.getByText("Look at this")).toBeInTheDocument();
 });
@@ -38,7 +38,7 @@ it("asks for insights in the currency it labels them with", async () => {
 it("ignores insights about another currency rather than relabelling them", async () => {
   mocks.apiCall.mockImplementation((path: string) =>
     Promise.resolve(path.startsWith("/v1/dashboard/insights") ? { currency: "ZMW", freeCashFlow: 777700, alerts: ["Look at this"] } : []));
-  render(<TodayPage />);
+  render(<FinancePage />);
   await screen.findByText("Free cash flow");
   expect(screen.queryByText(/7,777\.00/)).not.toBeInTheDocument();
   expect(screen.queryByText("Look at this")).not.toBeInTheDocument();

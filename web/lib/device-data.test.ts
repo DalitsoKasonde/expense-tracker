@@ -15,6 +15,7 @@ import { claimDevice, releaseDevice } from "./device-data";
 import { beginSignOut, completeSignOut, deviceUser, setDeviceTrusted, signOutPending } from "./device-user";
 import { recallAccountForEntryKind, rememberAccountForEntryKind } from "./entry-preferences";
 import { getCachedData, getPendingTransactions, initDb, setCachedData } from "./offline-db";
+import { readDraft, writeDraft } from "./plan-drafts";
 import { clearSavedFigures, oldestSavedFigures } from "./saved-figures";
 import { installTestStorage } from "./test-storage";
 
@@ -127,6 +128,35 @@ describe("signing out on a device that is not trusted", () => {
     await setCachedData("ana", PATH, anaFigures);
 
     expect(await everythingCached()).toBe("[]");
+  });
+});
+
+describe("signing out with words in a note that were never saved", () => {
+  const ask = vi.fn();
+  beforeEach(() => { ask.mockReset(); window.confirm = ask; });
+  const type = () => writeDraft("note:new:a", { fields: { body: "On the bus" }, at: 1 });
+
+  it("asks first, and stays signed in when told no", async () => {
+    await anaUsesTheApp();
+    type();
+    ask.mockReturnValue(false);
+    await signOutEverywhere();
+    expect(deviceUser()).toBe("ana");
+    expect(readDraft("note:new:a")).not.toBeNull();
+
+    ask.mockReturnValue(true);
+    await signOutEverywhere();
+    expect(deviceUser()).toBeNull();
+    expect([...store.values()].join()).not.toContain("On the bus");
+  });
+
+  it("does not ask on a trusted device, which keeps them", async () => {
+    await anaUsesTheApp();
+    setDeviceTrusted("ana", true);
+    type();
+    await signOutEverywhere();
+    expect(ask).not.toHaveBeenCalled();
+    expect([...store.values()].join()).toContain("On the bus");
   });
 });
 

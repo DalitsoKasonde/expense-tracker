@@ -9,7 +9,7 @@ export default async function LoginPage() {
   const session = await getAuthSession();
 
   if (await hasVerifiedSession(session)) {
-    redirect("/today");
+    redirect("/start");
   }
 
   return (

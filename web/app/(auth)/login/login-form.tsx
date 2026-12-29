@@ -54,7 +54,7 @@ export function LoginForm({ googleEnabled = false }: { googleEnabled?: boolean }
       }
 
       const session = await getSession();
-      router.push(session?.user?.role === "system_admin" ? "/admin" : "/today");
+      router.push(session?.user?.role === "system_admin" ? "/admin" : "/start");
       router.refresh();
     } catch (error) {
       setIsPending(false);
@@ -86,7 +86,7 @@ export function LoginForm({ googleEnabled = false }: { googleEnabled?: boolean }
     setIsPending(true);
     setError("");
     try {
-      await signIn("google", { callbackUrl: "/today" });
+      await signIn("google", { callbackUrl: "/start" });
     } catch {
       setError("Google sign-in could not be started. Please try again.");
     } finally {

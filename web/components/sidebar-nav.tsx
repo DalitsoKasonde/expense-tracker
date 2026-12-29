@@ -3,22 +3,22 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { AddEntryButton } from "@/components/add-entry-button";
+import { Fragment } from "react";
+import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { signOutEverywhere } from "@/lib/browser-auth";
 import { Brand } from "@/components/brand";
-import { addNavigationItem, isNavigationItemActive, sidebarNavigation } from "./app-navigation";
-
-const AddActionIcon = addNavigationItem.icon;
+import { AddActionIcon, financeNavigation, financeSection, isMainItemActive, mainNavigation } from "./app-navigation";
 
 export function SidebarNav() {
   const pathname = usePathname();
   const currentPath = pathname ?? "";
+  const section = financeSection(currentPath);
   const { data: session } = useSession();
   const userName = session?.user?.name || "User";
   const avatarInitial = (userName.trim()[0] || session?.user?.email?.trim()[0] || "U").toUpperCase();
 
   return (
-    <aside className="appSidebar print:hidden" aria-label="Primary navigation">
+    <aside className="appSidebar print:hidden" aria-label="Menu">
       <div className="appSidebarBrand">
         <Brand compact priority />
       </div>
@@ -26,33 +26,32 @@ export function SidebarNav() {
       {/* Adding an entry is the one thing here that is not a place to go, so it
           sits above the list as a filled action rather than a fourth link. */}
       <div className="appSidebarAction">
-        <AddEntryButton className="btn btn-primary appAddEntryButton">
+        <QuickAddButton className="btn btn-primary appAddEntryButton">
           <span className="appAddEntryIcon" aria-hidden="true">
             <AddActionIcon />
           </span>
-          {addNavigationItem.label}
-        </AddEntryButton>
+          Add
+        </QuickAddButton>
       </div>
 
-      <nav className="appSidebarNav">
-        {sidebarNavigation.map((item) => {
-          const isActive = isNavigationItemActive(currentPath, item);
+      <nav className="appSidebarNav" aria-label="Pages">
+        {mainNavigation.map((item) => {
           const Icon = item.icon;
-          const navClassName = `appSidebarLink${isActive ? " is-active" : ""}`;
-          const iconClassName = "appSidebarIcon";
-
+          const active = isMainItemActive(currentPath, item);
+          // With Money open, the page inside it is the one marked.
+          const open = item.href === "/finance" && active;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={navClassName}
-              aria-current={isActive ? "page" : undefined}
-            >
-              <span className={iconClassName} aria-hidden="true">
-                <Icon />
-              </span>
-              <span>{item.label}</span>
-            </Link>
+            <Fragment key={item.href}>
+              <Link href={item.href} className={`appSidebarLink${active && !open ? " is-active" : ""}`} aria-current={active && !open ? "page" : undefined}>
+                <Icon aria-hidden="true" />
+                {item.label}
+              </Link>
+              {open ? financeNavigation.map((page) => (
+                <Link key={page.href} href={page.href} className={`appSidebarLink appSidebarSublink${page.href === section ? " is-active" : ""}`} aria-current={page.href === section ? "page" : undefined}>
+                  {page.label}
+                </Link>
+              )) : null}
+            </Fragment>
           );
         })}
       </nav>

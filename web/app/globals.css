@@ -91,6 +91,11 @@
   --tint-strong: rgba(44, 79, 134, 0.08);
   --tint-highlight: rgba(31, 111, 224, 0.10);
 
+  /* The sky at the top of Today. */
+  --sky-high: #b9c7da;
+  --sky-low: #dce5ef;
+  --sun: #fff8e1;
+
   /* Modal scrim. One value, read by every dialog backdrop. */
   --overlay: rgba(7, 18, 37, 0.55);
 
@@ -139,6 +144,9 @@
   /* --- Type --- */
   --font-body: var(--font-quicksand), sans-serif;
   --font-display: var(--font-quicksand), sans-serif;
+  /* Headings in the signed-in app. It has a single weight, so anything set in it
+     must ask for 400: a browser fakes the bold it does not have. */
+  --font-heading: var(--font-marcellus), Georgia, serif;
   /* Quicksand's digits are proportional — a "1" is 62% the width of a "0" —
      and it ships no `tnum` feature, so `font-variant-numeric: tabular-nums`
      alone is a no-op and money never lines up in a column. Figures come from a
@@ -206,6 +214,10 @@ html[data-theme="dark"] {
   --tint-strong: rgba(255, 255, 255, 0.07);
   --tint-highlight: rgba(90, 162, 255, 0.16);
 
+  --sky-high: #1a2446;
+  --sky-low: #4a3a5c;
+  --sun: #f2e6d0;
+
   /* Heavier than the light scrim: 55% of a navy over an already-dark page
      barely reads as a scrim at all. */
   --overlay: rgba(2, 6, 16, 0.68);
@@ -243,7 +255,7 @@ html[data-scheme="sonto"] {
   --primary-strong: #5f3fa0;
   --primary-deep: #3c2566;
   --primary-soft: #e6dbf7;
-  --primary-softer: #f4eefb;
+  --primary-softer: #f6f1fc;
   --highlight: #9b6bd6;
   --highlight-soft: #c3a3ea;
   /* Darkened for the same reason as the default scheme: #9b6bd6 is only 3.84
@@ -285,6 +297,10 @@ html[data-scheme="sonto"] {
   --tint: rgba(124, 92, 191, 0.05);
   --tint-strong: rgba(124, 92, 191, 0.09);
   --tint-highlight: rgba(155, 107, 214, 0.12);
+
+  --sky-high: #d3c2ea;
+  --sky-low: #eee4f8;
+  --sun: #fff8e1;
 
   --overlay: rgba(28, 19, 48, 0.55);
 
@@ -346,6 +362,10 @@ html[data-scheme="sonto"][data-theme="dark"] {
   --tint: rgba(255, 255, 255, 0.05);
   --tint-strong: rgba(255, 255, 255, 0.08);
   --tint-highlight: rgba(185, 138, 240, 0.18);
+
+  --sky-high: #2a1d4a;
+  --sky-low: #563a68;
+  --sun: #f5e3ee;
 
   --overlay: rgba(9, 5, 18, 0.68);
 
@@ -2885,55 +2905,6 @@ a.card:hover {
    ========================================================================== */
 
 .appShell {
-  --background: #f5f8fc;
-  --background-soft: #f5f8fc;
-  --background-strong: #eef2f7;
-  --surface: #ffffff;
-  --surface-soft: #f8fafd;
-  --surface-muted: #eef2f7;
-  --surface-strong: #d5dee9;
-  --surface-raised: #ffffff;
-  --primary: #1e4a7a;
-  --primary-strong: #193f69;
-  --primary-deep: #141c2b;
-  --primary-soft: #d6e4f5;
-  --primary-softer: #eaf2fb;
-  --highlight: #1e4a7a;
-  --highlight-soft: #1e5aa8;
-  --accent: #1e5aa8;
-  --action: #1e4a7a;
-  --action-hover: #193f69;
-  --action-contrast: #ffffff;
-  --focus: #1e4a7a;
-  --border: #e3e9f1;
-  --border-strong: #d5dee9;
-  --text: #334155;
-  --text-strong: #141c2b;
-  --text-muted: #64748b;
-  --on-surface: #141c2b;
-  --on-surface-soft: #64748b;
-  --outline: var(--border);
-  --outline-strong: var(--border-strong);
-  --income: #2f9e57;
-  --income-soft: #e6f4ea;
-  --expense: #c94a57;
-  --expense-soft: #fbe9eb;
-  --savings: #1e4a7a;
-  --savings-soft: #eaf2fb;
-  --investment: #1e4a7a;
-  --investment-soft: #eaf2fb;
-  --positive: #2f9e57;
-  --positive-soft: #e6f4ea;
-  --negative: #a8323f;
-  --negative-soft: #fbe9eb;
-  --warning: #8a5a00;
-  --warning-soft: #fdf3e1;
-  --overlay: rgba(20, 28, 43, 0.45);
-  --card-border: #e3e9f1;
-  --shadow-card: 0 1px 2px rgba(20, 40, 70, 0.04);
-  --shadow-soft: 0 1px 2px rgba(20, 40, 70, 0.04);
-  --shadow-raised: 0 24px 60px rgba(20, 40, 70, 0.25);
-  --focus-ring: 0 0 0 3px rgba(30, 74, 122, 0.15);
   display: grid;
   min-height: 100dvh;
   grid-template-columns: 272px minmax(0, 1fr);
@@ -2955,6 +2926,7 @@ a.card:hover {
   height: 100dvh;
   flex-direction: column;
   padding: 28px 20px;
+  overflow-y: auto;
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
@@ -2992,33 +2964,31 @@ a.card:hover {
 }
 
 .appSidebarLink {
+  position: relative;
   display: flex;
-  min-height: 46px;
+  min-height: 42px;
   align-items: center;
   gap: 12px;
   padding: 0 12px;
   border-radius: 9px;
-  color: #475569;
-  font-size: 15px;
-  font-weight: 500;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
   transition: color 160ms ease, background-color 160ms ease;
 }
 
-.appSidebarLink:hover { color: var(--primary); background: #f0f5fb; }
-.appSidebarLink.is-active { color: var(--primary); background: var(--primary-softer); font-weight: 700; }
-
-.appSidebarIcon {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  place-items: center;
-  border-radius: 8px;
-  background: #f1f5f9;
+.appSidebarLink:hover { color: var(--primary); background: var(--surface-soft); }
+.appSidebarLink.is-active { color: var(--primary); background: var(--primary-softer); }
+.appSidebarLink.is-active::before {
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--highlight);
+  content: "";
 }
-
-.appSidebarIcon svg { width: 16px; height: 16px; }
-.appSidebarLink.is-active .appSidebarIcon { background: #d6e4f5; }
+.appSidebarSublink { min-height: 36px; padding-left: 44px; font-size: 13px; }
 
 .appUserBlock {
   display: grid;
@@ -3054,7 +3024,7 @@ a.card:hover {
   top: 0;
   z-index: 20;
   border-bottom: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.96);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
   backdrop-filter: blur(10px);
 }
 
@@ -3065,6 +3035,19 @@ a.card:hover {
   gap: 12px;
   padding: 12px 40px;
 }
+
+.appBackLink {
+  display: inline-flex;
+  min-height: var(--control-h);
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+}
+.appBackLink svg { width: 16px; height: 16px; }
 
 .appTopBarButton {
   display: grid;
@@ -3078,12 +3061,12 @@ a.card:hover {
   transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
 }
 
-.appTopBarButton:hover { border-color: #a9c0da; color: var(--primary); background: var(--surface-soft); }
+.appTopBarButton:hover { border-color: var(--border-strong); color: var(--primary); background: var(--surface-soft); }
 
 .appFooter {
   margin-top: auto;
   padding: 0 24px 28px;
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 13px;
   text-align: center;
 }
@@ -3105,24 +3088,24 @@ a.card:hover {
 
 .appShell .pageEyebrow {
   margin: 0 0 7px;
-  color: #1e5aa8;
+  color: var(--accent);
   font-size: 12px;
   letter-spacing: 0.18em;
 }
 
 .appShell .pageTitle {
   color: var(--text-strong);
-  font-family: inherit;
-  font-size: 36px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-family: var(--font-heading);
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0;
 }
 
 .appShell .pageLede {
   max-width: 62ch;
   margin-top: 10px;
-  color: #475569;
+  color: var(--text-muted);
   font-size: 16px;
   line-height: 1.55;
 }
@@ -3145,19 +3128,19 @@ a.card:hover {
 
 .appShell .card-interactive:hover,
 .appShell a.card:hover {
-  border-color: #a9c0da;
+  border-color: var(--border-strong);
   background: var(--surface);
-  box-shadow: 0 4px 14px rgba(20, 40, 70, 0.08);
+  box-shadow: var(--shadow-raised);
 }
 
 .appShell h2,
 .appShell .sectionHeading,
 .appShell .formSectionTitle {
   color: var(--text-strong);
-  font-family: inherit;
+  font-family: var(--font-heading);
   font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .appShell .btn {
@@ -3174,20 +3157,20 @@ a.card:hover {
 .appShell .btn-sm { min-height: 34px; padding: 0 12px; border-radius: 7px; font-size: 13px; }
 .appShell .btn-primary { border: 1px solid var(--primary); background: var(--primary); color: var(--action-contrast); }
 .appShell .btn-primary:hover { border-color: var(--primary-strong); background: var(--primary-strong); }
-.appShell .btn-primary:disabled { border-color: #8b9bb4; background: #8b9bb4; cursor: not-allowed; }
+.appShell .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .appShell .btn-ghost,
 .appShell .btn-secondary {
-  border: 1px solid #cfdbe8;
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--primary);
 }
 
 .appShell .btn-ghost:hover,
-.appShell .btn-secondary:hover { border-color: #a9c0da; background: var(--primary-softer); }
+.appShell .btn-secondary:hover { border-color: var(--border-strong); background: var(--primary-softer); }
 
-.appShell .btn-danger { border: 1px solid #e6c3c9; background: var(--surface); color: #a8323f; }
-.appShell .btn-danger:hover { background: #fdf2f3; }
+.appShell .btn-danger { border: 1px solid color-mix(in srgb, var(--negative) 35%, transparent); background: var(--surface); color: var(--negative); }
+.appShell .btn-danger:hover { background: var(--negative-soft); }
 
 .appShell :where(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--primary);
@@ -3197,7 +3180,7 @@ a.card:hover {
 .appShell .field { gap: 8px; }
 .appShell .field label,
 .appShell .field-label {
-  color: #475569;
+  color: var(--text-muted);
   font-size: 11px;
   letter-spacing: 0.14em;
 }
@@ -3208,9 +3191,9 @@ a.card:hover {
 .appShell .field textarea {
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid #d5dee9;
+  border: 1px solid var(--border-strong);
   border-radius: 9px;
-  background: #f8fafd;
+  background: var(--surface-soft);
   color: var(--text-strong);
   font-size: 15px;
 }
@@ -3218,7 +3201,7 @@ a.card:hover {
 .appShell .field textarea { min-height: 104px; padding-block: 11px; }
 .appShell .control::placeholder,
 .appShell .field input::placeholder,
-.appShell .field textarea::placeholder { color: #94a3b8; }
+.appShell .field textarea::placeholder { color: var(--text-muted); }
 
 .appShell .control:focus,
 .appShell .field input:focus,
@@ -3259,9 +3242,9 @@ a.card:hover {
   min-height: 170px;
   align-content: center;
   padding: 40px 24px;
-  border: 1px dashed #d5dee9;
+  border: 1px dashed var(--border-strong);
   border-radius: 12px;
-  background: #f8fafd;
+  background: var(--surface-soft);
 }
 
 .appShell .emptyState h3 { color: var(--text-strong); font-size: 17px; font-weight: 700; }
@@ -3272,16 +3255,16 @@ a.card:hover {
 .transactionRow {
   min-height: 68px;
   padding: 13px 24px;
-  border-color: #eef2f7;
+  border-color: var(--border);
   transition: background-color 160ms ease;
 }
 
-.transactionRow:hover { background: #f8fafd; }
+.transactionRow:hover { background: var(--surface-soft); }
 .transactionGlyph { width: 34px; height: 34px; border-radius: 9px; }
 .transactionCopy > p { color: var(--text-strong); font-size: 15px; font-weight: 600; }
 .transactionMeta { color: var(--text-muted); font-size: 13px; }
 .transactionAmount > p:first-child { color: var(--text-strong); font-size: 15px; font-weight: 700; }
-.transactionAmount > p:last-child { color: #94a3b8; font-size: 12px; }
+.transactionAmount > p:last-child { color: var(--text-muted); font-size: 12px; }
 
 .appShell .balanceCard {
   min-height: 0;
@@ -3300,12 +3283,12 @@ a.card:hover {
 .appShell .settingsPillTabs { padding: 4px; border-radius: 10px; }
 .appShell .settingsPillTabs nav { gap: 2px; padding: 0; }
 .appShell .settingsPillTabs nav a { min-height: 38px; border-radius: 8px; color: var(--text); }
-.appShell .settingsPillTabs nav a:hover { background: #f0f5fb; }
+.appShell .settingsPillTabs nav a:hover { background: var(--surface-soft); }
 .appShell .settingsPillTabs nav a[aria-current="page"] { background: var(--primary-softer); color: var(--primary); }
 
 .appShell .rangeChip {
   min-height: 38px;
-  border: 1px solid #d5dee9;
+  border: 1px solid var(--border-strong);
   border-radius: 9px;
   background: var(--surface);
   color: var(--primary);
@@ -3319,7 +3302,7 @@ a.card:hover {
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
-  background: #f1f5f9;
+  background: var(--surface-muted);
 }
 
 .appShell .entryTypeButton {
@@ -3327,13 +3310,13 @@ a.card:hover {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #475569;
+  color: var(--text-muted);
 }
 
 .appShell .entryTypeButton.active {
   background: var(--surface);
   color: var(--primary);
-  box-shadow: 0 1px 2px rgba(20, 40, 70, 0.08);
+  box-shadow: var(--shadow-soft);
 }
 
 .insetSegmented {
@@ -3341,25 +3324,25 @@ a.card:hover {
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
-  background: #f1f5f9;
+  background: var(--surface-muted);
 }
 
 .insetSegment {
   min-height: 40px;
   padding: 0 16px;
   border-radius: 8px;
-  color: #475569;
+  color: var(--text-muted);
   font-size: 14px;
   font-weight: 600;
 }
 
 .insetSegment:hover { color: var(--primary); }
-.insetSegment.is-active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(20, 40, 70, 0.08); }
+.insetSegment.is-active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-soft); }
 
 .appShell .choiceChip { min-height: 38px; border-radius: 9px; }
 .appShell .choiceChip.active { border-color: var(--primary); background: var(--primary); color: var(--action-contrast); }
 
-.appShell .formSectionCard { gap: 18px; padding-top: 18px; border-color: #eef2f7; }
+.appShell .formSectionCard { gap: 18px; padding-top: 18px; border-color: var(--border); }
 .appShell .settingsToggleRow {
   padding: 14px 16px;
   border: 1px solid var(--border);
@@ -3371,25 +3354,25 @@ a.card:hover {
 .appShell .addEntryDialog {
   width: min(94vw, 720px);
   border-radius: 14px;
-  box-shadow: 0 24px 60px rgba(20, 40, 70, 0.25);
+  box-shadow: var(--shadow-raised);
 }
 
-.appShell .addEntryDialog::backdrop { background: rgba(20, 28, 43, 0.45); }
-.appShell .entryTypePicker { border-color: #d5dee9; border-radius: 12px; background: #f8fafd; }
+.appShell .addEntryDialog::backdrop { background: var(--overlay); }
+.appShell .entryTypePicker { border-color: var(--border-strong); border-radius: 12px; background: var(--surface-soft); }
 .appShell .entryTypeTile { min-height: 76px; border-radius: 10px; box-shadow: none; transform: none; }
-.appShell .entryTypeTile:hover { border-color: var(--primary); background: #f8fafd; box-shadow: none; transform: none; }
+.appShell .entryTypeTile:hover { border-color: var(--primary); background: var(--surface-soft); box-shadow: none; transform: none; }
 
 .appShell .settingsListPanel:hover,
 .appShell .settingsFormPanel:hover { border-color: var(--border); background: var(--surface); }
 
 .infoCallout {
   padding: 14px 18px;
-  border: 1px solid #d6e4f5;
+  border: 1px solid var(--primary-soft);
   border-radius: 12px;
   background: var(--primary-softer);
 }
 
-.infoCallout p { color: #3b5573; font-size: 13px; line-height: 1.5; }
+.infoCallout p { color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 .infoCallout .btn { min-height: 36px; }
 
 .reportMatrix { min-width: 1100px; }
@@ -3397,17 +3380,17 @@ a.card:hover {
 .reportMatrix td { padding: 11px 24px; }
 .reportMatrix thead th { color: var(--text-muted); font-size: 11px; letter-spacing: 0.12em; }
 .reportMatrix .reportGroupRow th {
-  background: #f8fafd;
-  color: #1e5aa8;
+  background: var(--surface-soft);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
-.reportMatrix tbody tr:not(.reportGroupRow):hover { background: #f8fafd; }
+.reportMatrix tbody tr:not(.reportGroupRow):hover { background: var(--surface-soft); }
 .reportMatrix td { color: var(--text); font-size: 14px; }
 
 .ratiosList { gap: 0; }
-.ratioRow { padding: 14px 0; border-bottom: 1px solid #eef2f7; }
+.ratioRow { padding: 14px 0; border-bottom: 1px solid var(--border); }
 .ratioRow:first-child { padding-top: 0; }
 .ratioRow:last-child { padding-bottom: 0; border-bottom: 0; }
 .ratioRow dt { color: var(--text-strong); font-size: 14px; font-weight: 600; }
@@ -3420,29 +3403,25 @@ a.card:hover {
 .categoryGroupGlyph { width: 36px; height: 36px; border-radius: 9px; }
 .categoryGroupHeader .btn { min-height: 34px; padding-inline: 12px; font-size: 13px; }
 .categoryGroupBody { padding: 14px 16px; }
-.categoryItemRow { border-color: #eef2f7; border-radius: 9px; box-shadow: none; }
-.categoryItemRow:hover { border-color: #d5dee9; background: #f8fafd; }
+.categoryItemRow { border-color: var(--border); border-radius: 9px; box-shadow: none; }
+.categoryItemRow:hover { border-color: var(--border-strong); background: var(--surface-soft); }
 .categoryItemRow .btn { min-height: 32px; padding-inline: 12px; font-size: 13px; }
 
 @media (max-width: 1199px) {
   .transactionFilterGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (min-width: 900px) {
-  .appBottomNav { display: none; }
-}
-
 @media (max-width: 899px) {
   .appShell { display: block; }
   .appSidebar { display: none; }
   .appTopBarInner { padding-inline: 24px; }
-  .appShell .page-shell { padding: 32px 24px 104px; }
-  .appFooter { padding-bottom: 100px; }
+  .appShell .page-shell { padding: 32px 24px 32px; }
+  .appFooter { padding-bottom: 160px; }
 }
 
 @media (max-width: 639px) {
   .appTopBarInner { padding: 10px 16px; }
-  .appShell .page-shell { padding: 26px 16px 104px; }
+  .appShell .page-shell { padding: 26px 16px 32px; }
   .appShell .pageTitle { font-size: 31px; }
   .appShell .pageLede { font-size: 15px; }
   .appShell .pageActions { width: 100%; }
@@ -3451,4 +3430,306 @@ a.card:hover {
   .transactionRow { grid-template-columns: 34px minmax(0, 1fr) auto !important; padding-inline: 14px; }
   .transactionRow > .btn { grid-column: 2 / -1; justify-self: start; }
   .appShell .entryTypeGrid { display: grid; grid-template-columns: 1fr; }
+}
+
+/* ============================================================================
+   MAIN MENU ON A PHONE
+   Outside .appShell, so it stays put while the page scrolls under it.
+   ========================================================================== */
+
+.appBottomNav {
+  position: fixed;
+  z-index: 40;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 12px;
+  display: grid;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.appBottomLink {
+  display: grid;
+  min-height: 52px;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.appBottomLink.is-active { background: var(--primary-softer); color: var(--primary); }
+
+.appAddFloating {
+  position: fixed;
+  z-index: 40;
+  right: 20px;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  width: 56px;
+  height: 56px;
+  place-items: center;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  box-shadow: var(--shadow-raised);
+  color: var(--action-contrast);
+}
+
+.financeTabs { display: none; }
+
+/* ============================================================================
+   TODAY, PROJECTS, TASKS, NOTES
+   ========================================================================== */
+
+.planPage,
+.dayHero { font-family: var(--font-body); }
+
+.appShell .page-shell.planPage { gap: 24px; }
+.appShell .planPage .planHeading { font-size: 18px; line-height: 1.3; }
+.planHeading > span { font-family: var(--font-body); }
+
+.planLink {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.planLink:hover { text-decoration: underline; }
+.planLink.is-quiet { color: var(--text-muted); }
+.planLink.is-danger { min-height: var(--control-h); color: var(--negative); }
+
+.planTitleLink { color: var(--text-strong); font-size: 14px; font-weight: 600; }
+.planTitleLink:hover { color: var(--accent); }
+.is-done { color: var(--text-muted); text-decoration: line-through; }
+
+.planLines > li + li { border-top: 1px solid var(--border); }
+.appShell .planCardList { padding: 4px 18px; }
+.planCardList > li + li { border-top: 1px solid var(--border); }
+
+.taskRow { display: flex; min-height: 58px; align-items: center; gap: 14px; padding: 10px 0; }
+.taskRowTitle > span:first-child { display: block; overflow-wrap: anywhere; color: var(--text-strong); font-size: 14px; font-weight: 600; }
+.taskRowTitle > .is-done:first-child { color: var(--text-muted); font-weight: 500; }
+.taskRowTitle:hover > span:first-child { color: var(--accent); }
+
+/* Larger to touch than it looks: the padding is part of the control. */
+.taskCheck {
+  position: relative;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border: 1.5px solid var(--text-muted);
+  border-radius: var(--radius-full);
+}
+.taskCheck::after { position: absolute; inset: -12px; content: ""; }
+.taskCheck[aria-checked="true"] { border-color: var(--primary); background: var(--primary); color: var(--action-contrast); }
+.taskCheck svg { width: 13px; height: 13px; }
+
+.todayToggle {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  margin-right: -10px;
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+}
+.todayToggle:hover { background: var(--surface-muted); }
+.todayToggle[aria-pressed="true"] { color: var(--highlight); }
+.todayToggle[aria-pressed="true"] :is(circle, path:first-child) { fill: currentColor; }
+
+.planProgress { height: 4px; border-radius: var(--radius-pill); background: var(--surface-strong); }
+.planProgress > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+
+.planEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 44px 24px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+  text-align: center;
+}
+.planEmpty > svg { color: var(--accent); }
+.planEmpty > p { max-width: 46ch; margin-bottom: 10px; color: var(--text-muted); font-size: 14px; }
+
+.planNotice { display: grid; gap: 10px; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--surface-muted); }
+
+.segmented {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+.segmented button {
+  min-height: 38px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.segmented button[aria-pressed="true"] { background: var(--surface); box-shadow: var(--shadow-soft); color: var(--primary); }
+
+.switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--text-muted);
+  transition: background-color 160ms ease;
+}
+.switch::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  content: "";
+  transition: transform 160ms ease;
+}
+.switch::after { position: absolute; inset: -9px 0; content: ""; }
+.switch[aria-checked="true"] { background: var(--highlight); }
+.switch[aria-checked="true"]::before { transform: translateX(18px); }
+
+/* --- The top of Today: a sky with the sun as far along as the day is --- */
+.dayHero {
+  background: linear-gradient(180deg, var(--sky-high), var(--sky-low));
+  color: var(--text-strong);
+}
+.dayHeroInner { display: grid; max-width: 1400px; align-items: center; gap: 16px 48px; margin: 0 auto; padding: 26px 48px; }
+.dayHero h1 { font-family: var(--font-heading); font-size: 38px; font-weight: 400; line-height: 1.15; }
+.daySun svg { width: 100%; overflow: visible; fill: none; stroke: var(--text-strong); stroke-width: 1.6; }
+.daySunAhead { opacity: 0.6; stroke-dasharray: 1 5; stroke-linecap: round; }
+.daySunGlow { fill: var(--sun); opacity: 0.4; stroke: none; }
+.daySunDisc { fill: var(--sun); stroke: none; }
+.daySun > div { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; font-weight: 600; }
+
+.todayColumns,
+.projectColumns,
+.taskColumns,
+.noteColumns { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 28px 44px; }
+.todayColumns > *,
+.projectColumns > *,
+.taskColumns > *,
+.noteColumns > * { min-width: 0; }
+
+.projectRow { display: grid; align-items: center; gap: 10px 32px; padding: 14px 0; }
+.projectRow:hover .font-semibold { color: var(--accent); }
+
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.boardColumn { display: grid; align-content: start; gap: 10px; padding: 12px; border-radius: var(--radius-lg); background: var(--surface-muted); }
+.appShell .boardCard { display: grid; gap: 8px; padding: 12px 14px; }
+.boardColumn.is-over { box-shadow: inset 0 0 0 2px var(--highlight); }
+.boardCard.is-over { box-shadow: 0 -3px 0 0 var(--highlight); }
+
+.planMenu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  width: 180px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+.planMenu button {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+.planMenu button:hover:not(:disabled) { background: var(--surface-muted); }
+.planMenu button:disabled { color: var(--text-muted); cursor: default; }
+
+/* Reads as the page's own heading until it is clicked. */
+.appShell .control.titleField {
+  min-height: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  border-color: transparent;
+  background: transparent;
+  font-family: var(--font-heading);
+  font-size: 26px;
+  line-height: 1.25;
+  resize: none;
+}
+.appShell .control.noteBody {
+  min-height: 45vh;
+  padding: 0;
+  overflow: hidden;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  line-height: 1.7;
+  resize: none;
+}
+.appShell .control.noteProject { width: auto; max-width: 100%; }
+
+.noteEditor { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
+.noteList { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; }
+.appShell .noteCards { padding: 4px; }
+.noteCards :is(a, button) { display: block; width: 100%; text-align: left; padding: 11px 12px; border-radius: var(--radius-md); color: var(--text-muted); font-size: 12px; }
+.noteCards a > span:first-child { font-size: 14px; }
+.noteCards :is(a, button):hover { background: var(--surface-soft); }
+.noteCards a.is-open { background: var(--primary-softer); }
+
+.draftNotice { margin: 14px 16px 0; padding: 12px 16px; border-radius: var(--radius-md); background: var(--warning-soft); color: var(--text-strong); font-size: 14px; }
+
+.draftNotice .planLink { color: inherit; text-decoration: underline; }
+
+.noteConflict { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--warning); border-radius: var(--radius-lg); background: var(--warning-soft); }
+.appShell .conflictVersion { padding: 12px 14px; }
+.noteConflict mark { border-radius: 3px; background: var(--positive-soft); color: var(--positive); }
+
+@media (min-width: 900px) {
+  .appBottomNav,
+  .appAddFloating,
+  .boardTabs { display: none; }
+  .dayHeroInner { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
+  .todayColumns { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+  .projectColumns { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+  .taskColumns { grid-template-columns: minmax(0, 1fr) 300px; }
+  .taskFacts { align-self: start; }
+  .noteColumns { grid-template-columns: 320px minmax(0, 1fr); }
+  .noteEditor { padding: 24px 28px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .projectRow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 899px) {
+  .financeTabs {
+    display: flex;
+    gap: 8px;
+    padding: 14px 16px 0;
+    overflow-x: auto;
+    font-family: var(--font-body);
+    scrollbar-width: none;
+  }
+  .financeTabs .rangeChip { flex: none; }
+  .dayHeroInner { padding: 20px 16px; }
+  .dayHero h1 { font-size: 32px; }
+  .boardColumn:not(.is-current) { display: none; }
+  /* One thing at a time: the list, or the note that was opened from it. */
+  .noteColumns.has-open .noteList,
+  .noteColumns:not(.has-open) .noteEditor { display: none; }
 }

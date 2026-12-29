@@ -37,12 +37,14 @@ type DashboardRedemption struct {
 }
 
 type UnifiedDashboard struct {
-	AsOfDate         string                    `json:"asOfDate"`
-	Currency         string                    `json:"currency"`
-	Income           int64                     `json:"income"`
-	Borrowed         int64                     `json:"borrowed"`
-	InterestReceived int64                     `json:"interestReceived"`
-	Expense          int64                     `json:"expense"`
+	AsOfDate         string `json:"asOfDate"`
+	Currency         string `json:"currency"`
+	Income           int64  `json:"income"`
+	Borrowed         int64  `json:"borrowed"`
+	InterestReceived int64  `json:"interestReceived"`
+	Expense          int64  `json:"expense"`
+	// The part of Expense dated AsOfDate.
+	ExpenseToday     int64                     `json:"expenseToday"`
 	LivingExpense    int64                     `json:"livingExpense"`
 	DebtInterestFees int64                     `json:"debtInterestFees"`
 	DebtPrincipal    int64                     `json:"debtPrincipal"`
@@ -113,6 +115,7 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 			coalesce(sum(case when entry_kind = 'income_earned' then amount else 0 end), 0)::bigint as income,
 			coalesce(sum(case when entry_kind = 'income_borrowed' and account_id not in (select liability_account_id from loans where user_id = $1) then amount else 0 end), 0)::bigint as borrowed,
 			coalesce(sum(case when entry_kind = 'investment_income' then amount else 0 end), 0)::bigint as interest_received,
+			coalesce(sum(case when entry_kind in ('expense_living', 'expense_interest', 'expense_fee') and transactions.transaction_date = $4 then amount else 0 end), 0)::bigint as expense_today,
 			coalesce(sum(case when entry_kind = 'expense_living' then amount else 0 end), 0)::bigint as living_expense,
 			coalesce(sum(case when entry_kind in ('expense_interest', 'expense_fee') then amount else 0 end), 0)::bigint as debt_interest_fees,
 			coalesce(sum(case when entry_kind = 'debt_principal_payment' then amount else 0 end), 0)::bigint as debt_principal,
@@ -142,6 +145,7 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 		&dashboard.Income,
 		&dashboard.Borrowed,
 		&dashboard.InterestReceived,
+		&dashboard.ExpenseToday,
 		&dashboard.LivingExpense,
 		&dashboard.DebtInterestFees,
 		&dashboard.DebtPrincipal,

@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- The app now opens on Today: the tasks you chose for the day, what is overdue or due, your active projects, recent notes and your balance. The money overview that used to be Home is under Money and has not changed. To open on it instead, go to Settings › Preferences › Open first
+- Projects, tasks and notes are new. A project holds tasks as a list or a board; a task can have subtasks, a due date and a place on today's list; a note saves as you write
+- If a note, or the words of a task, were changed on another device while you were editing them, you see both versions and choose, instead of one replacing the other
+- Words typed in a note or task while offline are kept on your device and saved when you reconnect, whichever page you are on. Signing out asks first if some are still waiting. Adding a task, or ticking one off, still needs a connection and says so
+- Add is one button on every page, for an expense, a task or a note
+- Dark mode and the Sonto colours now apply inside the app. They could be chosen before, but only changed the pages you see before signing in
+- Opening or refreshing Settings › Preferences directly no longer shows "unauthorized" and ignores what you change there
 - Administrators: backups work with PostgreSQL 17 again, and there is now a tested way to open and restore one (see deploy/README.md)
 - Deleting an investment, or changing the amount of a loan, is refused if the money came from or went into an account you have since closed. It used to leave that account with a hidden balance
 - A savings group's share-out is recorded in the group's own currency, into an open account in that currency, and is recorded once even if you tap twice or try again from the same screen after losing the connection. If it cannot be saved, the form says why
