@@ -89,7 +89,8 @@ export function TaskEditor({ id }: { id: string }) {
             {() => <Segmented label="Status" options={STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }))} value={task.status} onChange={(status) => set({ status })} />}
           </Field>
           <SwitchRow label="Work on it today" hint={chosen ? "On today's list" : undefined} checked={chosen} onChange={(on) => set({ focusDate: on ? today : null })} />
-          <DueDate value={task.dueDate} onChange={(dueDate) => set({ dueDate })} />
+          <DateField label="Day to do it" value={task.focusDate} onChange={(focusDate) => set({ focusDate })} />
+          <DateField label="Due date" value={task.dueDate} onChange={(dueDate) => set({ dueDate })} />
           {isSubtask ? null : (
             <Field label="Project">
               {({ id: field }) => <ProjectSelect id={field} value={task.projectId ?? ""} name={task.projectName} onChange={(projectId) => set({ projectId })} />}
@@ -120,11 +121,11 @@ export function TaskEditor({ id }: { id: string }) {
 }
 
 /** Saved on leaving the field: a date typed digit by digit is several other dates first. */
-function DueDate({ value, onChange }: { value: string | null; onChange: (value: string) => void }) {
+function DateField({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   useEffect(() => setTyped(null), [value]);
   return (
-    <Field label="Due date">
+    <Field label={label}>
       {(props) => (
         <Input {...props} type="date" value={typed ?? value ?? ""} onChange={(event) => setTyped(event.target.value)}
           onBlur={() => { if (typed !== null && typed !== (value ?? "")) onChange(typed); }} />

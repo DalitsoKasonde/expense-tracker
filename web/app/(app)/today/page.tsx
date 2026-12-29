@@ -7,12 +7,14 @@ import { LoggingGapBanner } from "@/components/logging-gap-banner";
 import { TodayIcon } from "@/components/nav-icons";
 import { DayHero } from "@/components/planning/day-hero";
 import { GoalRow } from "@/components/planning/goal-board";
+import { HabitTicks } from "@/components/planning/habits";
 import { PlanAlert, PlanSection, PlanSkeleton, Progress } from "@/components/planning/plan-page";
-import { TaskRow, TodayToggle } from "@/components/planning/task-row";
+import { TaskRow, TodayToggle, type Change } from "@/components/planning/task-row";
+import { TodayScore, WeekBars } from "@/components/planning/week-progress";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { AsyncErrorState, Button, buttonClass, LoadingSkeleton, Money, PageShell } from "@/components/ui";
 import { useEntriesChanged } from "@/lib/entries-bus";
-import { daySummary, noteName, whenChosen, whenSaved, type Task, type TodayPlan } from "@/lib/planning";
+import { capitalised, daySummary, noteName, weekScore, whenChosen, whenSaved, type Habit, type PlannedDay, type Task, type TodayPlan } from "@/lib/planning";
 import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 
@@ -43,6 +45,12 @@ export default function TodayPage() {
             ) : null}
             {plan && !empty ? <DayTasks plan={plan} change={change} /> : null}
           </div>
+          {plan?.days || plan?.habits ? (
+            <div className="grid grid-cols-1 content-start gap-7">
+              {plan.days ? <WeeklyProgress days={plan.days} today={plan.date} /> : null}
+              {plan.habits ? <TodayHabits habits={plan.habits} today={plan.date} change={change} /> : null}
+            </div>
+          ) : null}
           {plan?.goals?.length ? (
             <div className="todayGoals">
               <PlanSection title="What I'm working towards" action={<Link href={"/vision" as Route} className="planLink">All goals</Link>}>
@@ -50,32 +58,32 @@ export default function TodayPage() {
               </PlanSection>
             </div>
           ) : null}
-          <div className="grid grid-cols-1 content-start gap-7">
-            {plan?.projects.length ? <ActiveProjects plan={plan} /> : null}
-            {plan?.notes.length ? (
-              <PlanSection title="Recent notes" action={<Link href={"/notes" as Route} className="planLink">All</Link>}>
-                <ul className="grid gap-3">
-                  {plan.notes.slice(0, 3).map((note) => (
-                    <li key={note.id}>
-                      <Link href={`/notes/${note.id}` as Route} className="planTitleLink block truncate">{noteName(note)}</Link>
-                      <span className="text-xs text-on-surface-soft">{whenSaved(note.updatedAt)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </PlanSection>
-            ) : null}
-            {plan && !plan.projects.length && !plan.notes.length ? (
-              <p className="text-sm text-on-surface-soft">Projects and notes will appear here once you start one.</p>
-            ) : null}
-            <MoneyToday />
-          </div>
+        </div>
+        <div className="todayMore">
+          {plan?.projects.length ? <ActiveProjects plan={plan} /> : null}
+          {plan?.notes.length ? (
+            <PlanSection title="Recent notes" action={<Link href={"/notes" as Route} className="planLink">All</Link>}>
+              <ul className="grid gap-3">
+                {plan.notes.slice(0, 3).map((note) => (
+                  <li key={note.id}>
+                    <Link href={`/notes/${note.id}` as Route} className="planTitleLink block truncate">{noteName(note)}</Link>
+                    <span className="text-xs text-on-surface-soft">{whenSaved(note.updatedAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </PlanSection>
+          ) : null}
+          {plan && !plan.projects.length && !plan.notes.length ? (
+            <p className="text-sm text-on-surface-soft">Projects and notes will appear here once you start one.</p>
+          ) : null}
+          <MoneyToday />
         </div>
       </PageShell>
     </>
   );
 }
 
-function DayTasks({ plan, change }: { plan: TodayPlan; change: ReturnType<typeof usePlanChange>["change"] }) {
+function DayTasks({ plan, change }: { plan: TodayPlan; change: Change }) {
   const today = plan.date;
   const setDay = (task: Task, focusDate: string | null) => void change(`/v1/tasks/${task.id}`, { method: "PATCH", body: { focusDate } });
   const done = plan.focus.filter((task) => task.status === "done").length;
@@ -135,6 +143,33 @@ function DayTasks({ plan, change }: { plan: TodayPlan; change: ReturnType<typeof
 
       {plan.hasMoreTasks ? <p className="text-sm text-on-surface-soft">There is more waiting than fits here. <Link href={"/tasks" as Route} className="planLink">See all tasks</Link></p> : null}
     </>
+  );
+}
+
+function WeeklyProgress({ days, today }: { days: PlannedDay[]; today: string }) {
+  const { percent, change } = weekScore(days);
+  return (
+    <PlanSection title="Weekly progress" action={<Link href={"/week" as Route} className="planLink">Plan the week</Link>}>
+      {percent === null ? <p className="text-sm text-on-surface-soft">Nothing has been planned in the last seven days.</p> : (
+        <>
+          <p className="flex flex-wrap items-baseline gap-x-3">
+            <span className="text-3xl font-semibold tabular-nums text-on-surface">{percent}%</span>
+            {change ? <span className="text-xs text-on-surface-soft">{capitalised(change)}</span> : null}
+          </p>
+          <WeekBars days={days} today={today} />
+          <TodayScore days={days} />
+        </>
+      )}
+    </PlanSection>
+  );
+}
+
+function TodayHabits({ habits, today, change }: { habits: Habit[]; today: string; change: Change }) {
+  const kept = habits.filter((habit) => habit.days.at(-1)).length;
+  return (
+    <PlanSection title="Habits" action={<Link href={"/habits" as Route} className="planLink">{habits.length ? `${kept} of ${habits.length} today` : "Add a habit"}</Link>}>
+      {habits.length ? <HabitTicks habits={habits} today={today} change={change} /> : <p className="text-sm text-on-surface-soft">Something small to do every day can be ticked off here.</p>}
+    </PlanSection>
   );
 }
 

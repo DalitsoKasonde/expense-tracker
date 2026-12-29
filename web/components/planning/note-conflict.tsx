@@ -7,9 +7,9 @@ const words = (note: { title: string; body: string }) => [note.title, note.body]
 
 /** Both versions of something written in two places, and what to do about it. */
 export function NoteConflict({ what = "note", mine, theirs, busy, error, onKeepBoth, onUseMine, onUseTheirs }: {
-  what?: "note" | "task" | "goal";
+  what?: "note" | "task" | "goal" | "weekly review";
   mine: { title: string; body: string };
-  theirs: { title: string; body: string; updatedAt: string };
+  theirs: { title: string; body: string; updatedAt: string | null };
   busy?: boolean;
   error?: string;
   /** Only a note can become two. */
@@ -19,7 +19,7 @@ export function NoteConflict({ what = "note", mine, theirs, busy, error, onKeepB
 }) {
   const versions = [
     { name: "This device", ...changedPart(words(mine), words(theirs)) },
-    { name: `Other device, ${clockTime(new Date(theirs.updatedAt))}`, ...changedPart(words(theirs), words(mine)) },
+    { name: theirs.updatedAt ? `Other device, ${clockTime(new Date(theirs.updatedAt))}` : "Other device", ...changedPart(words(theirs), words(mine)) },
   ];
   return (
     <section role="alertdialog" aria-label="Changed on another device" className="noteConflict">

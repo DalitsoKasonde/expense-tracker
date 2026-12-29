@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, TodayIcon } from "@/components/nav-icons";
+import { cn } from "@/lib/cn";
 import { capitalised, dueText, isLate, type Task } from "@/lib/planning";
 import type { usePlanChange } from "@/lib/use-planning";
 
@@ -13,9 +14,12 @@ export type Change = ReturnType<typeof usePlanChange>["change"];
  * The circle that finishes something. It fills at once and empties again if
  * that was not saved. `stamp` changes when the server's answer has arrived.
  */
-export function CheckCircle({ label, done: isDone, stamp, onChange }: { label: string; done: boolean; stamp?: string; onChange: (done: boolean) => Promise<boolean> }) {
+export function CheckCircle({ label, done: isDone, stamp, className, onChange }: { label: string; done: boolean; stamp?: unknown; className?: string; onChange: (done: boolean) => Promise<boolean> }) {
   const [asked, setAsked] = useState<boolean | null>(null);
-  useEffect(() => setAsked(null), [stamp, isDone]);
+  const [sending, setSending] = useState(false);
+  const sent = useRef(false);
+  // An answer that was on its way before this was tapped says nothing about it.
+  useEffect(() => { if (!sent.current) setAsked(null); }, [stamp, isDone]);
   const done = asked ?? isDone;
 
   return (
@@ -24,11 +28,16 @@ export function CheckCircle({ label, done: isDone, stamp, onChange }: { label: s
       role="checkbox"
       aria-checked={done}
       aria-label={label}
-      className="taskCheck"
-      disabled={asked !== null}
+      className={cn("taskCheck", className)}
+      disabled={sending}
       onClick={async () => {
+        sent.current = true;
+        setSending(true);
         setAsked(!done);
-        if (!(await onChange(!done))) setAsked(null);
+        const saved = await onChange(!done);
+        sent.current = false;
+        setSending(false);
+        if (!saved) setAsked(null);
       }}
     >
       {done ? <CheckIcon aria-hidden="true" /> : null}
