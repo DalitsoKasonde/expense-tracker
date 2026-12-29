@@ -15,18 +15,20 @@ export function WeekAhead({ week, today, change }: { week: Week; today: string; 
   const follow = useRef<string | null>(null);
   useEffect(() => {
     // The card is a new one in its new place. Without this the keyboard would be
-    // back at the top of the page after every move.
+    // back at the top of the page after every move. Not for a pointer: the page
+    // would jump to the new day under someone sorting one task after another.
     const id = follow.current;
     follow.current = null;
     if (id && document.activeElement === document.body) root.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] [aria-haspopup="menu"]`)?.focus();
   }, [week]);
   const days = week.ahead.map((day) => day.date);
 
-  async function move(task: Task, day: string | null) {
+  async function move(task: Task, day: string | null, byKeyboard = false) {
     if (day === task.focusDate) return;
     setMoved("");
-    follow.current = task.id;
+    follow.current = byKeyboard ? task.id : null;
     const { saved } = await change(`/v1/tasks/${task.id}`, { method: "PATCH", body: { focusDate: day } });
+    if (!saved) follow.current = null;
     // Its card has gone from under the person's hand, or out of what is read out.
     if (saved) setMoved(day ? `Moved "${task.title}" to ${dayName(day, today, "long")}.` : `"${task.title}" is not planned for a day any more.`);
   }
@@ -62,7 +64,7 @@ export function WeekAhead({ week, today, change }: { week: Week; today: string; 
                   <TaskLink task={task} />
                   <span className="block text-xs text-on-surface-soft">{whenChosen(task.focusDate, today)}</span>
                 </span>
-                <DayMenu task={task} days={days} today={today} onMove={(day) => void move(task, day)} />
+                <DayMenu task={task} days={days} today={today} onMove={(day, byKeyboard) => void move(task, day, byKeyboard)} />
               </li>
             ))}
           </ul>
@@ -80,7 +82,7 @@ export function WeekAhead({ week, today, change }: { week: Week; today: string; 
                       <TaskLink task={task} />
                       {isLate(task, today) ? <span className="block text-xs font-semibold text-negative">{dueText(task, today)}</span> : null}
                     </span>
-                    <DayMenu task={task} days={days} today={today} onMove={(day) => void move(task, day)} />
+                    <DayMenu task={task} days={days} today={today} onMove={(day, byKeyboard) => void move(task, day, byKeyboard)} />
                   </li>
                 ))}
               </ul>

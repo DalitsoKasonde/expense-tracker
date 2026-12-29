@@ -3735,8 +3735,7 @@ a.card:hover {
 .boardCard.is-over { box-shadow: 0 -3px 0 0 var(--highlight); }
 
 .planMenu {
-  /* Clear of the bar and the Add button along the bottom of a phone. */
-  scroll-margin: 80px 0 160px;
+  scroll-margin: 80px 0 24px;
   position: absolute;
   z-index: 30;
   top: calc(100% + 4px);
@@ -3749,6 +3748,7 @@ a.card:hover {
   background: var(--surface-raised);
   box-shadow: var(--shadow-raised);
 }
+.planMenu[data-up] { top: auto; bottom: calc(100% + 4px); }
 .planMenu button {
   display: flex;
   min-height: 40px;
@@ -3876,6 +3876,8 @@ a.card:hover {
   .dayHeroInner { padding: 20px 16px; }
   .dayHero h1 { font-size: 32px; }
   .boardColumn:not(.is-current) { display: none; }
+  /* Clear of the bar and the Add button along the bottom. */
+  .planMenu { scroll-margin-bottom: 160px; }
   /* One thing at a time: the list, or the note that was opened from it. */
   .noteColumns.has-open .noteList,
   .noteColumns:not(.has-open) .noteEditor { display: none; }

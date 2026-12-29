@@ -89,6 +89,40 @@ describe("Week", () => {
     await waitFor(() => expect(writes()[1]).toEqual(["PATCH", "/v1/tasks/library", { focusDate: null }]));
   });
 
+  it("keeps the keyboard with a task it moved, and leaves the page alone otherwise", async () => {
+    const plan = week();
+    plan.ahead[0].tasks = [task("invoice", { focusDate: today })];
+    answers["/v1/week"] = plan;
+    let fail = false;
+    write = (_, body) => {
+      if (fail) throw new Error("offline");
+      const next = week();
+      next.ahead.find(({ date }) => date === body.focusDate)!.tasks = [task("invoice", { focusDate: String(body.focusDate) })];
+      answers["/v1/week"] = next;
+      return {};
+    };
+    render(<WeekPage />);
+    const choose = async (day: RegExp, detail: number) => {
+      fireEvent.click(await screen.findByRole("button", { name: 'Move "invoice"' }));
+      fireEvent.click(screen.getByRole("menuitem", { name: day }), { detail });
+    };
+    const button = (day: string) => within(screen.getByRole("listitem", { name: day })).findByRole("button", { name: 'Move "invoice"' });
+    await choose(/Friday/, 0);
+    const there = await button("Friday");
+    // Just after the card is shown, not in the same breath.
+    await waitFor(() => expect(there).toHaveFocus());
+    await choose(/Sunday/, 1);
+    await button("Sunday");
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(document.body).toHaveFocus();
+    fail = true;
+    await choose(/Monday/, 0);
+    await screen.findByRole("alert");
+    act(() => (document.activeElement as HTMLElement).blur());
+    await act(async () => { window.dispatchEvent(new Event("online")); await vi.advanceTimersByTimeAsync(50); });
+    expect(document.body).toHaveFocus();
+  });
+
   it("moves a dragged task, unless it is dropped where it was", async () => {
     const plan = week();
     plan.ahead[0].tasks = [task("invoice", { dueDate: "2026-12-20" })];

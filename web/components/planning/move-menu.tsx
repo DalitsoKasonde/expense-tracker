@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { dayAndMonth, dayName, STATUSES, STATUS_LABELS, type Task, type TaskStatus } from "@/lib/planning";
 
-type Place = { name: string; note?: string; disabled?: boolean; go: () => void };
+type Place = { name: string; note?: string; disabled?: boolean; /** Told whether it was chosen without a pointer. */ go: (byKeyboard: boolean) => void };
 
 /** Moves a task without dragging it, which a keyboard and a small screen both need. */
 function Menu({ title, places }: { title: string; places: Place[] }) {
@@ -15,7 +15,14 @@ function Menu({ title, places }: { title: string; places: Place[] }) {
   useEffect(() => {
     if (!open) return;
     root.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
-    root.current?.querySelector('[role="menu"]')?.scrollIntoView?.({ block: "nearest" });
+    const menu = root.current?.querySelector<HTMLElement>('[role="menu"]');
+    if (menu) {
+      // Opens upwards when the page ends before all of it could be scrolled into view.
+      const hidden = menu.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(menu).scrollMarginBottom) || 0) - window.innerHeight;
+      const page = document.documentElement;
+      if (hidden > page.scrollHeight - window.innerHeight - window.scrollY) menu.dataset.up = "";
+      menu.scrollIntoView?.({ block: "nearest" });
+    }
     const onPointer = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", onPointer);
     return () => document.removeEventListener("pointerdown", onPointer);
@@ -45,7 +52,7 @@ function Menu({ title, places }: { title: string; places: Place[] }) {
       {open ? (
         <div role="menu" aria-label={label} className="planMenu">
           {places.map(({ name, note, disabled, go }) => (
-            <button key={name} type="button" role="menuitem" disabled={disabled} onClick={() => { setOpen(false); trigger.current?.focus(); go(); }}>
+            <button key={name} type="button" role="menuitem" disabled={disabled} onClick={(event) => { setOpen(false); trigger.current?.focus(); go(event.detail === 0); }}>
               {name}
               {note ? <span>{note}</span> : null}
             </button>
@@ -78,10 +85,10 @@ export function MoveMenu({ task, up, down, onMove }: {
 }
 
 /** To another day of the week ahead, or off every day. */
-export function DayMenu({ task, days, today, onMove }: { task: Task; days: string[]; today: string; onMove: (day: string | null) => void }) {
+export function DayMenu({ task, days, today, onMove }: { task: Task; days: string[]; today: string; onMove: (day: string | null, byKeyboard: boolean) => void }) {
   const places: Place[] = days.map((day) => ({
-    name: dayName(day, today, "long"), note: day === task.focusDate ? "Now" : dayAndMonth(day), disabled: day === task.focusDate, go: () => onMove(day),
+    name: dayName(day, today, "long"), note: day === task.focusDate ? "Now" : dayAndMonth(day), disabled: day === task.focusDate, go: (byKeyboard) => onMove(day, byKeyboard),
   }));
-  if (task.focusDate) places.push({ name: "No day", go: () => onMove(null) });
+  if (task.focusDate) places.push({ name: "No day", go: (byKeyboard) => onMove(null, byKeyboard) });
   return <Menu title={task.title} places={places} />;
 }
