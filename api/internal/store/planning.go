@@ -25,12 +25,14 @@ func NewPlanningStore(db *pgxpool.Pool) *PlanningStore {
 }
 
 type Project struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Area          string    `json:"area"`
-	Description   string    `json:"description"`
-	Status        string    `json:"status"`
-	DueDate       *string   `json:"dueDate"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Area        string  `json:"area"`
+	Description string  `json:"description"`
+	Status      string  `json:"status"`
+	DueDate     *string `json:"dueDate"`
+	// The open task due soonest, or the first on its board when none has a date.
+	NextTask      *string   `json:"nextTask"`
 	OpenTaskCount int       `json:"openTaskCount"`
 	DoneTaskCount int       `json:"doneTaskCount"`
 	CreatedAt     time.Time `json:"createdAt"`
@@ -41,6 +43,7 @@ type Task struct {
 	ID               string     `json:"id"`
 	ProjectID        *string    `json:"projectId"`
 	ProjectName      *string    `json:"projectName"`
+	ProjectArea      *string    `json:"projectArea"`
 	ParentID         *string    `json:"parentId"`
 	ParentTitle      *string    `json:"parentTitle"`
 	Title            string     `json:"title"`
@@ -211,7 +214,7 @@ func (input *ProjectInput) check() error {
 		checkText("name", input.Name, 200, true),
 		checkText("description", input.Description, 10_000, false),
 		checkChoice("area", input.Area, "personal", "work"),
-		checkChoice("status", input.Status, "active", "done", "archived"),
+		checkChoice("status", input.Status, "active", "on_hold", "done", "archived"),
 		checkDate("dueDate", input.DueDate),
 	)
 }
@@ -293,6 +296,8 @@ func one[T any](ctx context.Context, db planningDB, sql string, args ...any) (T,
 // counting both would make a project look less finished for being planned.
 const projectSelect = `
 	select p.id::text, p.name, p.area, p.description, p.status, p.due_date::text,
+	       (select t.title from tasks t where t.project_id = p.id and t.status <> 'done'
+	        order by t.due_date nulls last, t.status, t.position, t.created_at, t.id limit 1),
 	       (select count(*) from tasks t where t.project_id = p.id and t.status <> 'done')::int,
 	       (select count(*) from tasks t where t.project_id = p.id and t.status = 'done')::int,
 	       p.created_at, p.updated_at
@@ -388,7 +393,7 @@ func (s *PlanningStore) remove(ctx context.Context, sql, userID, id string) erro
 }
 
 const taskSelect = `
-	select t.id::text, project.id::text, project.name, parent.id::text, parent.title,
+	select t.id::text, project.id::text, project.name, project.area, parent.id::text, parent.title,
 	       t.title, t.details, t.status, t.due_date::text, t.focus_date::text, t.completed_at,
 	       (select count(*) from tasks c where c.parent_id = t.id)::int,
 	       (select count(*) from tasks c where c.parent_id = t.id and c.status = 'done')::int,

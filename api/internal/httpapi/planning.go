@@ -205,7 +205,7 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 
 	router.Get("/v1/projects", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
 		status := r.URL.Query().Get("status")
-		if err := oneOf(status, "status", "", "active", "done", "archived"); err != nil {
+		if err := oneOf(status, "status", "", "active", "on_hold", "done", "archived"); err != nil {
 			return nil, err
 		}
 		projects, err := plan.Projects(r.Context(), userID, status)

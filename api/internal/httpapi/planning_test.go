@@ -594,3 +594,99 @@ func TestDeletingAProjectWhileItsTasksMove(t *testing.T) {
 		}
 	}
 }
+
+func TestAProjectSaysWhatComesNext(t *testing.T) {
+	l := newLedger(t)
+	trip := l.plan("projects", fields{"name": "Trip"})
+	next := func() string {
+		t.Helper()
+		project := answer[store.Project](l, l.send("GET", "/v1/projects/"+trip, "", nil), 200)
+		if project.NextTask == nil {
+			return ""
+		}
+		return *project.NextTask
+	}
+	if got := next(); got != "" {
+		t.Errorf("an empty project comes next with %q", got)
+	}
+	l.plan("tasks", fields{"title": "pack", "projectId": trip})
+	l.plan("tasks", fields{"title": "pay", "projectId": trip, "dueDate": "2027-01-04"})
+	visa := l.plan("tasks", fields{"title": "visa", "projectId": trip, "dueDate": "2027-01-02"})
+	l.plan("tasks", fields{"title": "photo", "parentId": visa, "dueDate": "2026-01-01"})
+	for _, want := range []string{"visa", "pay", "pack", ""} {
+		if got := next(); got != want {
+			t.Fatalf("next = %q, want %q", got, want)
+		}
+		if want != "" {
+			for _, task := range answer[struct{ Tasks []store.Task }](l, l.send("GET", "/v1/tasks?projectId="+trip, "", nil), 200).Tasks {
+				if task.Title == want {
+					l.send("PATCH", "/v1/tasks/"+task.ID, "", fields{"status": "done"})
+				}
+			}
+		}
+	}
+}
+
+func TestAProjectOnHoldKeepsOutOfTheDay(t *testing.T) {
+	l := newLedger(t)
+	kitchen := l.plan("projects", fields{"name": "Kitchen", "area": "work"})
+	l.plan("tasks", fields{"title": "tiler", "projectId": kitchen, "dueDate": "2020-01-01"})
+	before := answer[store.Today](l, l.send("GET", "/v1/today", "", nil), 200)
+	if len(before.Overdue) != 1 || before.Overdue[0].ProjectArea == nil || *before.Overdue[0].ProjectArea != "work" {
+		t.Fatalf("overdue = %+v", before.Overdue)
+	}
+	answer[store.Project](l, l.send("PATCH", "/v1/projects/"+kitchen, "", fields{"status": "on_hold"}), 200)
+	after := answer[store.Today](l, l.send("GET", "/v1/today", "", nil), 200)
+	if len(after.Overdue) != 0 || len(after.Projects) != 0 {
+		t.Errorf("still shown: %+v %+v", after.Overdue, after.Projects)
+	}
+	held := answer[struct{ Projects []store.Project }](l, l.send("GET", "/v1/projects?status=on_hold", "", nil), 200)
+	if len(held.Projects) != 1 {
+		t.Errorf("on hold = %+v", held.Projects)
+	}
+}
+
+func TestTheFirstScreenIsKept(t *testing.T) {
+	l := newLedger(t)
+	settings := fields{"defaultCurrency": "ZMW", "theme": "light"}
+	screen := func(method string, body any) string {
+		t.Helper()
+		return answer[store.UserPreferences](l, l.send(method, "/v1/user/preferences", "", body), 200).StartScreen
+	}
+	if got := screen("GET", nil); got != "today" {
+		t.Errorf("at first %q", got)
+	}
+	settings["startScreen"] = "finance"
+	if got := screen("PATCH", settings); got != "finance" {
+		t.Errorf("chosen %q", got)
+	}
+	// An app from before this existed sends every other setting without it.
+	delete(settings, "startScreen")
+	if got := screen("PATCH", settings); got != "finance" {
+		t.Errorf("after an older app saved: %q", got)
+	}
+	settings["startScreen"] = "elsewhere"
+	if code := l.send("PATCH", "/v1/user/preferences", "", settings).Code; code != 400 {
+		t.Errorf("a screen that does not exist: %d", code)
+	}
+}
+
+func TestSpentTodayIsOnlyToday(t *testing.T) {
+	l := newLedger(t)
+	account := l.account("Airtel Money", "mobile_money", 100_000)
+	now := dashboardAsOf(time.Now())
+	record := func(kind string, amount, daysAgo int) {
+		t.Helper()
+		l.id(l.send("POST", "/v1/transactions", "", fields{
+			"transactionDate": now.AddDate(0, 0, -daysAgo).Format(time.DateOnly), "entryKind": kind, "amount": amount, "currency": "ZMW", "accountId": account,
+		}), http.StatusCreated)
+	}
+	record("expense_living", 1_500, 0)
+	record("expense_fee", 50, 0)
+	record("expense_living", 7_000, 1)
+	record("income_earned", 9_000, 0)
+	home := answer[store.UnifiedDashboard](l, l.send("GET", "/v1/dashboard/unified?currency=ZMW", "", nil), 200)
+	if home.ExpenseToday != 1_550 {
+		t.Errorf("spent today = %d, want 1550", home.ExpenseToday)
+	}
+}

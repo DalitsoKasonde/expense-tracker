@@ -6,7 +6,7 @@ create table if not exists projects (
   name text not null check (name ~ '\S'),
   area text not null default 'personal' check (area in ('personal', 'work')),
   description text not null default '',
-  status text not null default 'active' check (status in ('active', 'done', 'archived')),
+  status text not null default 'active' check (status in ('active', 'on_hold', 'done', 'archived')),
   due_date date,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),

@@ -58,7 +58,8 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		EmailDigestFrequency        string   `json:"emailDigestFrequency"`
 		EmailMutedNotificationTypes []string `json:"emailMutedNotificationTypes"`
 		// Optional: omitted by clients that predate it, which keeps the stored value.
-		EmailLoggingReminder *bool `json:"emailLoggingReminder"`
+		EmailLoggingReminder *bool   `json:"emailLoggingReminder"`
+		StartScreen          *string `json:"startScreen"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -89,6 +90,11 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.StartScreen != nil && *req.StartScreen != "today" && *req.StartScreen != "finance" {
+		http.Error(w, "startScreen must be today or finance", http.StatusBadRequest)
+		return
+	}
+
 	frequency, err := normalizeDigestFrequency(req.EmailDigestFrequency)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -105,6 +111,7 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		// behind should still be able to save the rest of a person's settings.
 		EmailMutedNotificationTypes: validNotificationTypes(req.EmailMutedNotificationTypes),
 		EmailLoggingReminder:        req.EmailLoggingReminder,
+		StartScreen:                 req.StartScreen,
 	})
 	if err != nil {
 		http.Error(w, "failed to update preferences", http.StatusInternalServerError)
