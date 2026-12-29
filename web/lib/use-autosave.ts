@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { deviceUser } from "./device-user";
 import { holdDraft, letGoOfDrafts, readDraft, writeDraft, type Draft, type Words } from "./plan-drafts";
 
 const PAUSE_MS = 700;
@@ -25,6 +26,7 @@ export function useAutosave(draftId: () => string, save: (fields: Words) => Prom
   const timer = useRef<number | undefined>(undefined);
   const mounted = useRef(true);
   const editor = useRef({});
+  const owner = useRef<string | null>(null);
   const now = useRef({ draftId, save, extra, paused });
   now.current = { draftId, save, extra, paused };
 
@@ -32,6 +34,9 @@ export function useAutosave(draftId: () => string, save: (fields: Words) => Prom
   const keep = useCallback(() => {
     const { draftId: id, extra: more } = now.current;
     holdDraft(id(), editor.current);
+    // A tab that slept while the device changed hands must not file this under the next person.
+    owner.current ??= deviceUser();
+    if (owner.current !== deviceUser()) return;
     writeDraft(id(), Object.keys(unsaved.current).length ? { ...more?.(), fields: unsaved.current, at: typedAt.current } : null);
   }, []);
 
@@ -102,6 +107,7 @@ export function useAutosave(draftId: () => string, save: (fields: Words) => Prom
     mounted.current = true;
     const holder = editor.current;
     holdDraft(now.current.draftId(), holder);
+    owner.current ??= deviceUser();
     const onHide = () => { if (document.visibilityState === "hidden") void flush(); };
     const onOnline = () => void flush();
     document.addEventListener("visibilitychange", onHide);

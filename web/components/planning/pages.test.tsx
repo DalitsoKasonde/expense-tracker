@@ -213,6 +213,19 @@ describe("Add", () => {
     expect(screen.queryByLabelText("Task")).not.toBeInTheDocument();
   });
 
+  it("goes to a half typed form instead of closing over it", async () => {
+    render(<QuickAddButton className="" label="Add">+</QuickAddButton>);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Rail" } });
+    fireEvent.click(screen.getByRole("button", { name: "Expense" }));
+    act(() => mocks.entry.onFinished());
+    expect(screen.getByLabelText("Note")).toHaveValue("Rail");
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.queryByLabelText("Note")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("expense")).not.toBeInTheDocument();
+  });
+
   it("is not closed by a save from the last time it was open", () => {
     render(<QuickAddButton className="" label="Add">+</QuickAddButton>);
     fireEvent.click(screen.getByRole("button", { name: "Add" }));

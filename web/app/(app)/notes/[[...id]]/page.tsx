@@ -51,7 +51,9 @@ export default function NotesPage() {
   // is chosen once: the list reorders as notes are saved, and the note being
   // read must not change with it.
   const [beside, setBeside] = useState<string | null>(null);
-  const firstId = data?.notes[0]?.id;
+  // The list can still hold a note that was deleted a moment ago.
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const firstId = data?.notes.find((note) => note.id !== deleted)?.id;
   useEffect(() => {
     if (!open && !beside && firstId && window.matchMedia(WIDE).matches) setBeside(firstId);
   }, [open, beside, firstId]);
@@ -115,6 +117,7 @@ export default function NotesPage() {
               window.history.replaceState(null, "", `/notes/${id}`);
             }}
             onDeleted={() => {
+              setDeleted(shown);
               setBeside(null);
               router.replace("/notes" as Route);
             }}

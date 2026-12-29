@@ -245,6 +245,35 @@ describe("the note editor", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it("can keep both after the project it was filed under is gone", async () => {
+    const api = server({ n1: note("n1", "Clinic", "One") });
+    await open();
+    Object.assign(api.notes.n1, { body: "Theirs", version: 2 });
+    type("Note", "Mine");
+    await pass();
+    const answer = mocks.apiCall.getMockImplementation()!;
+    mocks.apiCall.mockImplementation((path: string, call?: Call) => (call?.method === "POST" ? Promise.reject(new ApiRequestError("that project no longer exists", 400)) : answer(path, call)));
+    fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+    await pass();
+    mocks.apiCall.mockImplementation(answer);
+    type("Note", "Mine, elsewhere");
+    fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+    await pass();
+    // Asked afresh, not with the words and project that were refused.
+    expect(api.writes.filter(({ method }) => method === "POST").map(({ body }) => body!.body)).toEqual(["Mine, elsewhere"]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("writes nothing down for the next person on the device", async () => {
+    const api = server({ n1: note("n1", "Clinic", "One") });
+    await open();
+    api.reach = "no";
+    setDeviceUser("other");
+    type("Note", "Mine");
+    await pass();
+    expect(allDrafts()).toEqual({});
+  });
+
   it("does not save a new note that was typed and rubbed out", async () => {
     const api = server();
     await open(null);

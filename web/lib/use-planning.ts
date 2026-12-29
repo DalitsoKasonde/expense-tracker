@@ -82,7 +82,7 @@ export function usePlanChange() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const change = useCallback(async <T,>(path: string, { method, body, key, quiet }: PlanRequest): Promise<{ saved: true; result: T } | { saved: false }> => {
+  const change = useCallback(async <T,>(path: string, { method, body, key, quiet }: PlanRequest): Promise<{ saved: true; result: T } | { saved: false; /** The server said no to this, whatever it was asked before. */ refused: boolean }> => {
     setSaving(true);
     setError("");
     try {
@@ -93,7 +93,7 @@ export function usePlanChange() {
       setError(planningMessage(caught));
       // Refused because it is out of date or gone: show what is there now.
       if (caught instanceof ApiRequestError) notifyPlanningChanged();
-      return { saved: false };
+      return { saved: false, refused: caught instanceof ApiRequestError && caught.status < 500 && ![401, 429].includes(caught.status) };
     } finally {
       setSaving(false);
     }

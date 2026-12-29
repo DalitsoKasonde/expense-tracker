@@ -210,9 +210,12 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
             const title = mine.title.trim() ? `${mine.title.trim().slice(0, 290)} (copy)` : "";
             const words = { title, body: mine.body };
             copy.current ??= { key: newIdempotencyKey(), body: { ...words, projectId: note.projectId ?? "" } };
-            const made = await copying.change<Note>("/v1/notes", { method: "POST", ...copy.current });
+            const sent = copy.current;
+            const made = await copying.change<Note>("/v1/notes", { method: "POST", ...sent });
+            // Refused, so there is no copy yet and the next try may say something else.
+            if (!made.saved && made.refused) copy.current = null;
             if (!made.saved) return;
-            if (!sameWords(copy.current.body, words)) {
+            if (!sameWords(sent.body, words)) {
               const { saved: caughtUp } = await copying.change(`/v1/notes/${made.result.id}`, { method: "PATCH", body: { ...words, version: made.result.version } });
               if (!caughtUp) return;
             }
@@ -222,11 +225,13 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
             setConflict(null);
           }}
           onUseMine={() => {
+            copy.current = null;
             typing.edit(mine);
             version.current = conflict.version;
             setConflict(null);
           }}
           onUseTheirs={() => {
+            copy.current = null;
             typing.discard();
             adopt(conflict);
             setConflict(null);

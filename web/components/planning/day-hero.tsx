@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PhotoIcon } from "@/components/nav-icons";
+import { PhotoButtons } from "@/components/planning/photo";
+import { Button, DialogBase } from "@/components/ui";
 import { greeting, longDate, planningDate, planningHour } from "@/lib/planning";
+import { usePhoto } from "@/lib/use-photo";
 
 const START = 6;
 const END = 21;
@@ -17,7 +21,9 @@ function sunAt(hour: number) {
 }
 
 /** The top of Today: the date, a greeting, and how far through the day it is. */
-export function DayHero({ name, summary }: { name?: string | null; summary: string }) {
+export function DayHero({ name, summary, photoId }: { name?: string | null; summary: string; /** Undefined until it is known whether there is one. */ photoId?: string | null }) {
+  const photo = usePhoto(photoId);
+  const [choosing, setChoosing] = useState(false);
   // The server's clock and the device's can fall either side of noon, so the
   // time is only read once the page is on the device.
   const [now, setNow] = useState<Date | null>(null);
@@ -32,7 +38,8 @@ export function DayHero({ name, summary }: { name?: string | null; summary: stri
   const firstName = name?.trim().split(/\s+/)[0];
 
   return (
-    <header className="dayHero">
+    <header className={`dayHero${photo ? " has-photo" : ""}`}>
+      {photo ? <div className="dayPhoto" aria-hidden="true" style={{ backgroundImage: `url("${photo}")` }} /> : null}
       <div className="dayHeroInner">
         <div className="min-w-0">
           <p className="text-sm font-semibold">{now ? longDate(planningDate(now)) : "\u00a0"}</p>
@@ -49,6 +56,15 @@ export function DayHero({ name, summary }: { name?: string | null; summary: stri
           <div>{HOURS.map((mark) => <span key={mark}>{String(mark).padStart(2, "0")}:00</span>)}</div>
         </div>
       </div>
+      {photoId === undefined ? null : (
+        <>
+          <button type="button" className="dayPhotoButton" aria-label="Photo at the top of Today" title="Photo at the top of Today" onClick={() => setChoosing(true)}><PhotoIcon aria-hidden="true" /></button>
+          <DialogBase open={choosing} title="Photo at the top of Today" description="Only you can see it. Without one, the sky is shown." onClose={() => setChoosing(false)}>
+            <PhotoButtons path="/v1/today/photo" photoId={photoId} />
+            <div className="formActions mt-6 justify-end"><Button variant="ghost" onClick={() => setChoosing(false)}>Close</Button></div>
+          </DialogBase>
+        </>
+      )}
     </header>
   );
 }

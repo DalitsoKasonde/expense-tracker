@@ -7,7 +7,7 @@ const words = (note: { title: string; body: string }) => [note.title, note.body]
 
 /** Both versions of something written in two places, and what to do about it. */
 export function NoteConflict({ what = "note", mine, theirs, busy, error, onKeepBoth, onUseMine, onUseTheirs }: {
-  what?: "note" | "task";
+  what?: "note" | "task" | "goal";
   mine: { title: string; body: string };
   theirs: { title: string; body: string; updatedAt: string };
   busy?: boolean;

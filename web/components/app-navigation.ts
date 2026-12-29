@@ -1,6 +1,6 @@
 import type { Route } from "next";
 import type { ComponentType, SVGProps } from "react";
-import { AddIcon, FinanceIcon, NotesIcon, ProjectsIcon, TasksIcon, TodayIcon } from "./nav-icons";
+import { AddIcon, FinanceIcon, VisionIcon, NotesIcon, ProjectsIcon, TasksIcon, TodayIcon } from "./nav-icons";
 
 export type NavigationItem = {
   href: Route;
@@ -8,7 +8,14 @@ export type NavigationItem = {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
 };
 
-/** The five places in the app, the same on a phone and on a computer. */
+/** What the day is made of. The sidebar lists them all; a phone has them across the top of Today. */
+export const dayNavigation: NavigationItem[] = [
+  { href: "/today", label: "Today", icon: TodayIcon },
+  // Not /goals, which has always been the savings targets inside Money.
+  { href: "/vision" as Route, label: "Goals", icon: VisionIcon },
+];
+
+/** The five places along the bottom of a phone. */
 export const mainNavigation: NavigationItem[] = [
   { href: "/today", label: "Today", icon: TodayIcon },
   { href: "/projects" as Route, label: "Projects", icon: ProjectsIcon },
@@ -16,6 +23,8 @@ export const mainNavigation: NavigationItem[] = [
   { href: "/notes" as Route, label: "Notes", icon: NotesIcon },
   { href: "/finance", label: "Money", icon: FinanceIcon },
 ];
+
+export const sidebarNavigation: NavigationItem[] = [...dayNavigation, ...mainNavigation.slice(1)];
 
 export const AddActionIcon = AddIcon;
 
@@ -30,7 +39,7 @@ export const financeNavigation: Array<{ href: Route; label: string }> = [
 ];
 
 export const moreNavigation: Array<{ href: Route; label: string; description: string }> = [
-  { href: "/goals" as Route, label: "Goals", description: "Set personal savings targets and track progress" },
+  { href: "/goals" as Route, label: "Savings goals", description: "Set personal savings targets and track progress" },
   { href: "/import", label: "Imports", description: "Bring in transactions from a spreadsheet" },
   { href: "/settings/preferences", label: "Settings", description: "Manage accounts, categories, currency, and preferences" },
 ];
@@ -52,6 +61,6 @@ export function isMainItemActive(pathname: string, item: NavigationItem) {
 
 /** Where the back link at the top of a page goes, for pages that belong to a list. */
 export function parentPage(pathname: string): { href: Route; label: string } | null {
-  const parent = mainNavigation.find(({ href }) => href !== "/today" && href !== "/finance" && pathname.startsWith(`${href}/`));
+  const parent = sidebarNavigation.find(({ href }) => href !== "/today" && href !== "/finance" && pathname.startsWith(`${href}/`));
   return parent ? { href: parent.href, label: parent.label } : null;
 }

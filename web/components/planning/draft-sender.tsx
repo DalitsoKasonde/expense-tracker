@@ -58,7 +58,7 @@ export function DraftSender() {
 
   if (!stuck) return null;
   const [kind, id] = stuck.split(":");
-  const href = stuck.startsWith(NEW_NOTE) ? "/notes" : `/${kind}s/${id}`;
+  const href = stuck.startsWith(NEW_NOTE) ? "/notes" : kind === "goal" ? `/vision/${id}` : `/${kind}s/${id}`;
   // Already in front of the person there.
   if (pathname === href) return null;
   return (

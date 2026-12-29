@@ -1,14 +1,14 @@
 import { personalKey } from "./device-user";
 
 /**
- * Words typed into a task or note that the server does not have yet.
+ * Words typed into a task, goal or note that the server does not have yet.
  *
  * Kept on the device so closing the app without a connection does not lose
  * them, filed under the person like every other unfinished form, and dropped as
  * soon as they are saved. An open editor sends its own; `send-drafts` sends the
  * rest.
  *
- * Named "task:<id>", "note:<id>", or "note:new:<key>" for a note that has not
+ * Named "task:<id>", "goal:<id>", "note:<id>", or "note:new:<key>" for a note that has not
  * been saved once. The key is what the server knows that note by until it has an
  * id, so sending it again cannot make a second one.
  */
@@ -17,7 +17,7 @@ export type Draft = {
   fields: Words;
   /** When it was last typed in. */
   at: number;
-  /** A note's version, or a task's words, when the typing began. */
+  /** A note's version, or the words of a task or goal, when the typing began. */
   version?: number;
   base?: Words;
   /** What a new note's first save said, which has to be repeated word for word. */

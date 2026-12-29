@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AddEntryDialog } from "@/components/add-entry-dialog";
 import { SavedToast } from "@/components/add-entry/saved-toast";
 import { useSavedMessage } from "@/components/add-entry/use-saved-message";
@@ -43,8 +43,13 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   const [visited, setVisited] = useState<QuickAddTab[]>([]);
   // Which opening of Add this is, for a save that is answered after it was closed.
   const opening = useRef(0);
+  const typed = useRef<Partial<Record<QuickAddTab, boolean>>>({});
+  const onEntryTyped = useCallback((now: boolean) => { typed.current.expense = now; }, []);
   const show = (next: QuickAddTab) => {
-    if (!tab) opening.current++;
+    if (!tab) {
+      opening.current++;
+      typed.current = {};
+    }
     setTab(next);
     setVisited((now) => (tab ? [...now, next] : [next]));
   };
@@ -57,12 +62,14 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   const close = (from: QuickAddTab[]) => () => setTab((now) => (now && from.includes(now) ? null : now));
 
   // A saved form is always emptied, so it cannot be saved twice. Add closes only
-  // if that form is the one showing: another may be half typed.
+  // when nothing else in it is half typed.
   const thisOpening = opening.current;
   const finish = (form: QuickAddTab) => {
     if (opening.current !== thisOpening) return;
     setVisited((now) => now.filter((other) => other !== form));
-    setTab((now) => (now === form ? null : now));
+    typed.current[form] = false;
+    const next = TABS.find(({ value }) => typed.current[value])?.value ?? null;
+    setTab((now) => (now === form ? next : now));
   };
 
   return (
@@ -76,14 +83,15 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
         onClose={close(["expense"])}
         onSaved={(entry) => void confirm(entry)}
         onFinished={() => finish("expense")}
+        onTyped={onEntryTyped}
         initialEntryKind="expense_living"
         tabs={tabs}
       />
       <DialogBase open={tab === "task" || tab === "note"} title="Add" onClose={close(["task", "note"])}>
         <div className="grid gap-5">
           {tabs}
-          {kept("task") ? <TaskForm showing={tab === "task"} projectId={projectId} forToday={forToday ?? onToday} onCancel={close(["task"])} onSaved={() => { finish("task"); setMessage("Task saved."); }} /> : null}
-          {kept("note") ? <NoteForm showing={tab === "note"} projectId={projectId} onCancel={close(["note"])} onSaved={() => { finish("note"); setMessage("Note saved."); }} /> : null}
+          {kept("task") ? <TaskForm onTyped={(now) => { typed.current.task = now; }} showing={tab === "task"} projectId={projectId} forToday={forToday ?? onToday} onCancel={close(["task"])} onSaved={() => { finish("task"); setMessage("Task saved."); }} /> : null}
+          {kept("note") ? <NoteForm onTyped={(now) => { typed.current.note = now; }} showing={tab === "note"} projectId={projectId} onCancel={close(["note"])} onSaved={() => { finish("note"); setMessage("Note saved."); }} /> : null}
         </div>
       </DialogBase>
       <SavedToast message={message} onDismiss={dismiss} />
@@ -91,7 +99,7 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   );
 }
 
-type FormProps = { showing: boolean; projectId: string; onCancel: () => void; onSaved: () => void };
+type FormProps = { onTyped: (typed: boolean) => void; showing: boolean; projectId: string; onCancel: () => void; onSaved: () => void };
 
 function FormEnd({ error, saving, label, onCancel }: { error: string; saving: boolean; label: string; onCancel: () => void }) {
   return (
@@ -105,7 +113,7 @@ function FormEnd({ error, saving, label, onCancel }: { error: string; saving: bo
   );
 }
 
-function TaskForm({ showing, projectId, forToday, onCancel, onSaved }: FormProps & { forToday: boolean }) {
+function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: FormProps & { forToday: boolean }) {
   const { change, error, saving } = usePlanChange();
   const [form, setForm] = useState({ title: "", dueDate: "", projectId, today: forToday });
   const key = useRef(newIdempotencyKey());
@@ -125,7 +133,7 @@ function TaskForm({ showing, projectId, forToday, onCancel, onSaved }: FormProps
   return (
     <form className={showing ? "grid gap-5" : "hidden"} onSubmit={submit}>
       <Field label="Task">
-        {(props) => <Input {...props} ref={first} required maxLength={300} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />}
+        {(props) => <Input {...props} ref={first} required maxLength={300} value={form.title} onChange={(event) => { setForm({ ...form, title: event.target.value }); onTyped(event.target.value.trim() !== ""); }} />}
       </Field>
       <SwitchRow label="Work on it today" checked={form.today} onChange={(today) => setForm({ ...form, today })} />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -141,7 +149,7 @@ function TaskForm({ showing, projectId, forToday, onCancel, onSaved }: FormProps
   );
 }
 
-function NoteForm({ showing, projectId, onCancel, onSaved }: FormProps) {
+function NoteForm({ onTyped, showing, projectId, onCancel, onSaved }: FormProps) {
   const { change, error, saving } = usePlanChange();
   const [form, setForm] = useState({ text: "", projectId });
   const key = useRef(newIdempotencyKey());
@@ -157,7 +165,7 @@ function NoteForm({ showing, projectId, onCancel, onSaved }: FormProps) {
   return (
     <form className={showing ? "grid gap-5" : "hidden"} onSubmit={submit}>
       <Field label="Note" hint="The first line becomes its title.">
-        {(props) => <Textarea {...props} ref={first} required rows={5} value={form.text} onChange={(event) => setForm({ ...form, text: event.target.value })} />}
+        {(props) => <Textarea {...props} ref={first} required rows={5} value={form.text} onChange={(event) => { setForm({ ...form, text: event.target.value }); onTyped(event.target.value.trim() !== ""); }} />}
       </Field>
       <Field label="Project">
         {({ id }) => <ProjectSelect id={id} value={form.projectId} onChange={(next) => setForm({ ...form, projectId: next })} />}

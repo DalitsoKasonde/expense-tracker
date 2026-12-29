@@ -29,6 +29,17 @@ describe("sending what was typed and left", () => {
     expect(allDrafts()).toEqual({});
   });
 
+  it("saves the words of a goal, and drops them when it is gone", async () => {
+    const words = draft({ fields: { reason: "Quiet" }, base: { reason: "" } });
+    writeDraft("goal:g1", words);
+    call.mockResolvedValueOnce({}).mockRejectedValue(refuse(404));
+    await send();
+    expect(call.mock.calls[0]).toEqual(["/v1/goals/g1", { method: "PATCH", body: { reason: "Quiet", typedOver: { reason: "" } } }]);
+    writeDraft("goal:g1", words);
+    await send();
+    expect(allDrafts()).toEqual({});
+  });
+
   it("keeps two unsent new notes apart, each under its own key", async () => {
     writeDraft("note:new:a", draft({ fields: { body: "One" }, projectId: "p" }));
     writeDraft("note:new:b", draft({ fields: { title: "Two" } }));

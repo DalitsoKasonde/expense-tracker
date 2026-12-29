@@ -122,7 +122,7 @@ export async function signOutEverywhere() {
   // them from a device that is not trusted.
   const owner = deviceUser();
   if (owner && !trustedUsers().includes(owner) && Object.keys(allDrafts()).length
-    && !window.confirm("Some words you typed in a task or note are not saved yet, and signing out will delete them from this device. Sign out anyway?")) return;
+    && !window.confirm("Some words you typed in a task, goal or note are not saved yet, and signing out will delete them from this device. Sign out anyway?")) return;
   beginSignOut();
   await finishSignOut();
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,8 @@ func writePlanningError(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "this note was changed somewhere else since you opened it", http.StatusConflict)
 	case errors.Is(err, store.ErrTaskChanged):
 		http.Error(w, "this task was changed somewhere else since you opened it", http.StatusConflict)
+	case errors.Is(err, store.ErrGoalChanged):
+		http.Error(w, "this goal was changed somewhere else since you opened it", http.StatusConflict)
 	case errors.Is(err, store.ErrIdempotencyKeyReused):
 		http.Error(w, "this was already saved, before you changed it", http.StatusConflict)
 	case errors.As(err, &validation):
@@ -40,6 +43,10 @@ func writePlanningError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// maxPlanningBody has room for the largest photo or note as JSON, and little
+// more: a request is held in memory whole while it is read.
+const maxPlanningBody = 3 << 19
+
 // planningRoute answers one signed-in request with whatever the handler returns.
 func (s *Server) planningRoute(status int, handle func(r *http.Request, userID, id string) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +55,15 @@ func (s *Server) planningRoute(status int, handle func(r *http.Request, userID, 
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		result, err := handle(r, claims.UserID, chi.URLParam(r, "id"))
+		id := chi.URLParam(r, "id")
+		// "/v1/goals//photo" has a goal in it that is missing, which is not the
+		// same as a request that is about no goal.
+		if id == "" && slices.Contains(chi.RouteContext(r.Context()).URLParams.Keys, "id") {
+			writePlanningError(w, r, store.ErrNotFound)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxPlanningBody)
+		result, err := handle(r, claims.UserID, id)
 		if err != nil {
 			var bad badRequest
 			if errors.As(err, &bad) {
@@ -274,4 +289,42 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	}))
 	router.Patch("/v1/notes/{id}", updatePlanned(s, plan.UpdateNote))
 	router.Delete("/v1/notes/{id}", s.deletePlanned(plan.DeleteNote))
+
+	router.Get("/v1/goals", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		goals, err := plan.Goals(r.Context(), userID, true)
+		return map[string]any{"goals": goals}, err
+	}))
+	router.Post("/v1/goals", createPlanned(s, plan.CreateGoal, plan.Goal))
+	router.Get("/v1/goals/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		return plan.Goal(r.Context(), userID, id)
+	}))
+	router.Patch("/v1/goals/{id}", updatePlanned(s, plan.UpdateGoal))
+	router.Delete("/v1/goals/{id}", s.deletePlanned(plan.DeleteGoal))
+	router.Post("/v1/goals/{id}/photo", s.setPhoto())
+	router.Delete("/v1/goals/{id}/photo", s.deletePlanned(plan.RemovePhoto))
+	router.Post("/v1/goal-steps", createPlanned(s, plan.CreateGoalStep, plan.GoalOfStep))
+	router.Patch("/v1/goal-steps/{id}", updatePlanned(s, plan.UpdateGoalStep))
+	router.Delete("/v1/goal-steps/{id}", s.deletePlanned(plan.DeleteGoalStep))
+
+	// Without a goal in the address, the photo is the one at the top of Today.
+	router.Post("/v1/today/photo", s.setPhoto())
+	router.Delete("/v1/today/photo", s.deletePlanned(plan.RemovePhoto))
+	router.Get("/v1/photos/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		return plan.Photo(r.Context(), userID, id)
+	}))
+}
+
+// setPhoto takes a photo inside JSON like everything else, so signing in,
+// offline copies and signing out treat it like everything else.
+func (s *Server) setPhoto() http.HandlerFunc {
+	return s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		input, err := readBody[struct {
+			Data []byte `json:"data"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		photoID, err := s.planning.SetPhoto(r.Context(), userID, id, input.Data)
+		return map[string]string{"photoId": photoID}, err
+	})
 }

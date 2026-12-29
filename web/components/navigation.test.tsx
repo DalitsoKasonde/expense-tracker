@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BottomNav } from "./bottom-nav";
-import { FinanceTabs } from "./finance-tabs";
+import { SectionTabs } from "./section-tabs";
 import { SidebarNav } from "./sidebar-nav";
 import MorePage from "@/app/(app)/more/page";
 import { SettingsNav } from "./settings-nav";
@@ -44,15 +44,22 @@ describe("Expenses navigation", () => {
     expect(mocks.signOut).toHaveBeenCalledTimes(1);
   });
 
+  it("reaches Goals from the top of Today on a phone", () => {
+    mocks.path = "/vision";
+    render(<><BottomNav /><SectionTabs /></>);
+    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute("aria-current", "page");
+    for (const link of screen.getAllByRole("link", { name: "Today" })) expect(link).not.toHaveAttribute("aria-current", "page");
+  });
+
   it("keeps the money pages out of the sidebar until Money is open", () => {
     mocks.path = "/tasks";
-    render(<><SidebarNav /><FinanceTabs /></>);
+    render(<><SidebarNav /><SectionTabs /></>);
     expect(screen.queryByRole("link", { name: "Activity" })).not.toBeInTheDocument();
   });
 
   it("keeps every money page reachable on a phone", () => {
-    render(<><FinanceTabs /><MorePage /></>);
-    for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Goals/, /Imports/, /Settings/]) {
+    render(<><SectionTabs /><MorePage /></>);
+    for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Savings goals/, /Imports/, /Settings/]) {
       expect(screen.getByRole("link", { name: destination })).toBeInTheDocument();
     }
   });

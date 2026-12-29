@@ -117,9 +117,11 @@ type AddEntryDialogProps = {
   tabs?: ReactNode;
   /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
   aside?: boolean;
+  /** Told whether there is anything here that closing would lose. */
+  onTyped?: (typed: boolean) => void;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false, onTyped }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -185,6 +187,9 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     if (showing && !dialog.open) dialog.showModal();
     if (!showing && dialog.open) dialog.close();
   }, [open, aside]);
+
+  const typed = open && Boolean(formData.amount.trim() || formData.note.trim());
+  useEffect(() => onTyped?.(typed), [onTyped, typed]);
 
   useEffect(() => {
     if (!open || !session?.accessToken) {

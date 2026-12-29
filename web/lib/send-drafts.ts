@@ -2,7 +2,7 @@ import { ApiRequestError } from "./api-error";
 import { deviceUser } from "./device-user";
 import { newIdempotencyKey } from "./idempotency";
 import { allDrafts, isDraftHeld, NEW_NOTE, readDraft, writeDraft, type Draft, type Words } from "./plan-drafts";
-import type { Note, Task } from "./planning";
+import type { Goal, Note, Task } from "./planning";
 
 type Call = <T>(path: string, options?: { method?: string; body?: Record<string, string | number | boolean | null | Words>; headers?: Record<string, string>; keepCopy?: boolean }) => Promise<T>;
 
@@ -65,14 +65,14 @@ async function send(call: Call, id: string, draft: Draft): Promise<void> {
     await call(path, { method: "PATCH", body: { ...draft.fields, ...from } });
   } catch (error) {
     if (!(error instanceof ApiRequestError)) throw error;
-    // Deleted on another device. A task goes with its words; a note was words.
-    if (error.status === 404 && kind === "task") return settle(id, draft, null);
+    // Deleted on another device. A note was words; anything else goes with them.
+    if (error.status === 404 && kind !== "note") return settle(id, draft, null);
     if (error.status === 404) {
       writeDraft(`${NEW_NOTE}${newIdempotencyKey()}`, { fields: draft.fields, at: draft.at });
       return settle(id, draft, null);
     }
     // Refused as out of date because it had been saved, and the answer lost.
-    if (error.status !== 409 || !same(draft.fields, await call<Note | Task>(path, { keepCopy: false }))) throw error;
+    if (error.status !== 409 || !same(draft.fields, await call<Note | Task | Goal>(path, { keepCopy: false }))) throw error;
   }
   settle(id, draft, null);
 }

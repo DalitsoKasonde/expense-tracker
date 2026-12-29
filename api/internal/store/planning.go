@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// PlanningStore keeps projects, tasks and notes. Nothing here touches money.
+// PlanningStore keeps projects, tasks, notes and goals. Nothing here touches money.
 type PlanningStore struct {
 	db *pgxpool.Pool
 }
@@ -157,6 +157,9 @@ var ErrNoteChanged = errors.New("note was changed elsewhere")
 // ErrTaskChanged means a task's words were edited elsewhere since typing began.
 var ErrTaskChanged = errors.New("task was changed elsewhere")
 
+// ErrGoalChanged is the same for a goal.
+var ErrGoalChanged = errors.New("goal was changed elsewhere")
+
 // visible is false for text that would look empty, including characters that
 // take no space.
 func visible(text string) bool {
@@ -274,6 +277,8 @@ func planningError(err error) error {
 	switch {
 	case pgErr.ConstraintName == "tasks_project_fkey" || pgErr.ConstraintName == "notes_project_fkey":
 		return invalid("that project no longer exists")
+	case pgErr.ConstraintName == "photos_goal_fkey":
+		return ErrNotFound
 	case pgErr.ConstraintName == "tasks_subtask_project":
 		return invalid("a subtask is always in the same project as its task")
 	case pgErr.ConstraintName == "notes_not_empty":
@@ -403,8 +408,9 @@ func (s *PlanningStore) DeleteProject(ctx context.Context, userID, id string) er
 	return tx.Commit(ctx)
 }
 
-func (s *PlanningStore) remove(ctx context.Context, sql, userID, id string) error {
-	tag, err := s.db.Exec(ctx, sql, userID, id)
+// change runs a statement that has to find the row it is about.
+func (s *PlanningStore) change(ctx context.Context, sql string, args ...any) error {
+	tag, err := s.db.Exec(ctx, sql, args...)
 	if err != nil {
 		return planningError(err)
 	}
@@ -559,7 +565,7 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id string, input
 }
 
 func (s *PlanningStore) DeleteTask(ctx context.Context, userID, id string) error {
-	return s.remove(ctx, `delete from tasks where user_id = $1 and id = $2`, userID, id)
+	return s.change(ctx, `delete from tasks where user_id = $1 and id = $2`, userID, id)
 }
 
 // MoveTask puts a task in a column of its project's board, before another task
@@ -718,7 +724,7 @@ func (s *PlanningStore) UpdateNote(ctx context.Context, userID, id string, input
 }
 
 func (s *PlanningStore) DeleteNote(ctx context.Context, userID, id string) error {
-	return s.remove(ctx, `delete from notes where user_id = $1 and id = $2`, userID, id)
+	return s.change(ctx, `delete from notes where user_id = $1 and id = $2`, userID, id)
 }
 
 // Today is what needs attention on one day. A task is in exactly one list.
@@ -734,6 +740,10 @@ type Today struct {
 	HasMoreTasks bool          `json:"hasMoreTasks"`
 	Projects     []Project     `json:"projects"`
 	Notes        []NoteSummary `json:"notes"`
+	// What is still to reach.
+	Goals []Goal `json:"goals"`
+	// The person's own photo for the top of the page.
+	PhotoID *string `json:"photoId"`
 }
 
 const todayLimit = 500
@@ -775,6 +785,12 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, 
 	if today.Projects, err = s.Projects(ctx, userID, "active"); err != nil {
 		return Today{}, err
 	}
-	today.Notes, _, err = s.Notes(ctx, userID, "", "", Page{Limit: 5})
+	if today.Notes, _, err = s.Notes(ctx, userID, "", "", Page{Limit: 5}); err != nil {
+		return Today{}, err
+	}
+	if today.Goals, err = s.Goals(ctx, userID, false); err != nil {
+		return Today{}, err
+	}
+	err = s.db.QueryRow(ctx, `select (select id::text from photos where user_id = $1 and goal_id is null)`, userID).Scan(&today.PhotoID)
 	return today, err
 }

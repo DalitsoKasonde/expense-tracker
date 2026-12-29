@@ -58,6 +58,22 @@ export type Note = {
   updatedAt: string;
 };
 
+export type Goal = {
+  id: string;
+  name: string;
+  reason: string;
+  photoId: string | null;
+  reachedAt: string | null;
+  nextStepId: string | null;
+  nextStep: string | null;
+  stepCount: number;
+  doneStepCount: number;
+  updatedAt: string;
+};
+
+export type GoalStep = { id: string; title: string; done: boolean };
+export type GoalDetail = Goal & { steps: GoalStep[] };
+
 export type TodayPlan = {
   date: string;
   focus: Task[];
@@ -67,7 +83,15 @@ export type TodayPlan = {
   hasMoreTasks: boolean;
   projects: Project[];
   notes: NoteSummary[];
+  /** Both are missing from an answer saved before the API sent them. */
+  goals?: Goal[];
+  photoId?: string | null;
 };
+
+export function stepsText({ doneStepCount, stepCount }: Pick<Goal, "doneStepCount" | "stepCount">) {
+  if (!stepCount) return "No steps yet";
+  return `${doneStepCount} of ${stepCount} ${stepCount === 1 ? "step" : "steps"} done`;
+}
 
 export const STATUS_LABELS: Record<TaskStatus, string> = { todo: "To do", doing: "Doing", done: "Done" };
 export const STATUSES = Object.keys(STATUS_LABELS) as TaskStatus[];
