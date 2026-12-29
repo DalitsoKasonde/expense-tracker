@@ -104,6 +104,51 @@ describe("AddEntryDialog", () => {
     );
   });
 
+  it("opens on the savings it was asked to fill, from an account in the same currency", async () => {
+    mocks.apiCall.mockImplementation((path: string) =>
+      Promise.resolve(path === "/v1/accounts" ? [
+        { id: "cash", name: "Cash", accountType: "cash", accountClass: "asset", currency: "ZMW" },
+        { id: "dollars", name: "Dollars", accountType: "bank", accountClass: "asset", currency: "USD" },
+        { id: "hotel", name: "Hotel", accountType: "savings", accountClass: "asset", currency: "USD", isSavingsGroupAccount: true },
+      ] : []));
+
+    render(<AddEntryDialog open onClose={vi.fn()} initialEntryKind="saving_transfer" initialDestinationAccountId="hotel" />);
+    fireEvent.change(await screen.findByLabelText("Amount"), { target: { value: "20" } });
+    expect(screen.getByLabelText("To account")).toHaveValue("hotel");
+    fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
+    await waitFor(() => expect(mocks.apiCall).toHaveBeenCalledWith("/v1/transactions", expect.anything()));
+    const [, request] = mocks.apiCall.mock.calls.find(([path]) => path === "/v1/transactions")!;
+    expect(request.body).toMatchObject({ amount: 2000, currency: "USD", accountId: "dollars", destinationAccountId: "hotel" });
+  });
+
+  it("asks where the money goes when the savings it was asked to fill are not here", async () => {
+    mocks.apiCall.mockImplementation((path: string) =>
+      Promise.resolve(path === "/v1/accounts" ? [
+        { id: "cash", name: "Cash", accountType: "cash", accountClass: "asset", currency: "ZMW" },
+        { id: "mtn", name: "MTN", accountType: "mobile_money", accountClass: "asset", currency: "ZMW" },
+        { id: "other", name: "Other savings", accountType: "savings", accountClass: "asset", currency: "ZMW", isSavingsGroupAccount: true },
+      ] : []));
+
+    render(<AddEntryDialog open onClose={vi.fn()} initialEntryKind="saving_transfer" initialDestinationAccountId="hotel" />);
+    const amount = await screen.findByLabelText("Amount");
+    expect(screen.getByLabelText("To account")).toHaveValue("");
+    expect(screen.getByText(/The account this was going to is not available here/)).toBeInTheDocument();
+    fireEvent.change(amount, { target: { value: "20" } });
+    fireEvent.submit(amount.closest("form")!);
+    expect(await screen.findByText("Please select a destination account")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yesterday" }));
+    fireEvent.click(await screen.findByLabelText(/Record as historical/));
+    expect(screen.getByLabelText("Savings account")).toHaveValue("");
+    expect(mocks.apiCall).not.toHaveBeenCalledWith("/v1/transactions", expect.anything());
+  });
+
+  it("leaves no fields behind once closed, for another dialog's labels to find", async () => {
+    const { rerender } = render(<AddEntryDialog open onClose={vi.fn()} initialEntryKind="expense_living" />);
+    await screen.findByLabelText("Amount");
+    rerender(<AddEntryDialog open={false} onClose={vi.fn()} initialEntryKind="expense_living" />);
+    expect(document.getElementById("amount")).toBeNull();
+  });
+
   it("does not send the hidden transfer destination with an expense", async () => {
     mocks.apiCall.mockImplementation((path: string) =>
       Promise.resolve(path === "/v1/accounts" ? [

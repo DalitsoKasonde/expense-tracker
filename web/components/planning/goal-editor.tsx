@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { GrowingTextarea } from "@/components/planning/growing-textarea";
 import { NoteConflict } from "@/components/planning/note-conflict";
+import { GoalSavings } from "@/components/planning/goal-savings";
+import { Saved } from "@/components/planning/goal-board";
 import { GoalPhoto, PhotoButtons } from "@/components/planning/photo";
 import { PlanAlert, PlanPage, PlanSkeleton, Progress } from "@/components/planning/plan-page";
 import { SaveState } from "@/components/planning/save-state";
@@ -13,14 +15,16 @@ import { SwitchRow } from "@/components/planning/switch-row";
 import { CheckCircle, type Change } from "@/components/planning/task-row";
 import { AsyncErrorState, Button, buttonClass, ConfirmationDialog, EmptyState, Field, Input, PageShell } from "@/components/ui";
 import { isApiNotFound } from "@/lib/api-error";
+import { useEntriesChanged } from "@/lib/entries-bus";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { planningDate, shortDate, stepsText, type GoalDetail } from "@/lib/planning";
+import { goalMoney, percentOf, planningDate, shortDate, stepsText, type GoalDetail } from "@/lib/planning";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 import { useSavedWords } from "@/lib/use-saved-words";
 
 export function GoalEditor({ id }: { id: string }) {
   const router = useRouter();
   const { data: goal, error, reload, replace } = usePlan<GoalDetail>(`/v1/goals/${id}`);
+  useEntriesChanged(reload);
   const { change, error: changeError } = usePlanChange();
   const removal = usePlanChange();
   const [deleting, setDeleting] = useState(false);
@@ -77,15 +81,31 @@ export function GoalEditor({ id }: { id: string }) {
                 onChange={(event) => words.edit({ reason: event.target.value })} onBlur={() => void words.flush()} />
             )}
           </Field>
+          <GoalSavings goal={goal} change={change} />
           <Steps goal={goal} change={change} />
         </div>
 
         <div className="grid content-start gap-5">
           <div className="card grid gap-3">
             <h2 className="planHeading">Progress</h2>
-            {goal.stepCount ? <p className="text-2xl font-semibold text-on-surface">{Math.round((goal.doneStepCount / goal.stepCount) * 100)}%</p> : null}
-            <Progress label="Steps done" done={goal.doneStepCount} total={goal.stepCount} />
-            <p className="text-xs text-on-surface-soft">{stepsText(goal)}</p>
+            {goalMoney(goal).map((money) => (
+              <div key={money.currency} className="grid gap-2">
+                {money.targetMinor ? (
+                  <>
+                    <p className="text-2xl font-semibold tabular-nums text-on-surface">{percentOf(money.savedMinor, money.targetMinor)}%</p>
+                    <Progress label={`Saved in ${money.currency}`} done={money.savedMinor} total={money.targetMinor} />
+                  </>
+                ) : null}
+                <p className="text-xs text-on-surface-soft"><Saved {...money} /></p>
+              </div>
+            ))}
+            {goal.stepCount || !goal.savings?.length ? (
+              <div className="grid gap-2">
+                {goal.stepCount ? <p className="text-2xl font-semibold tabular-nums text-on-surface">{percentOf(goal.doneStepCount, goal.stepCount)}%</p> : null}
+                <Progress label="Steps done" done={goal.doneStepCount} total={goal.stepCount} />
+                <p className="text-xs text-on-surface-soft">{stepsText(goal)}</p>
+              </div>
+            ) : null}
             <SwitchRow
               label="I've reached this"
               hint={goal.reachedAt ? shortDate(planningDate(new Date(goal.reachedAt)), planningDate()) : undefined}
@@ -100,7 +120,7 @@ export function GoalEditor({ id }: { id: string }) {
       <ConfirmationDialog
         open={deleting}
         title="Delete this goal?"
-        description="Its steps and its photo go with it. This cannot be undone."
+        description={`Its steps and its photo go with it. This cannot be undone.${goal.savings?.length ? " The money saved for it stays where it is, under Savings goals in Money." : ""}`}
         confirmLabel="Delete goal"
         destructive
         pending={removal.saving}

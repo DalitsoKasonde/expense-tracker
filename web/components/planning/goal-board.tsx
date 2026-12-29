@@ -5,8 +5,31 @@ import type { Route } from "next";
 import { useState } from "react";
 import { GoalPhoto } from "@/components/planning/photo";
 import { Progress } from "@/components/planning/plan-page";
+import { Money } from "@/components/ui";
 import { CheckCircle, type Change } from "@/components/planning/task-row";
-import { stepsText, type Goal } from "@/lib/planning";
+import { goalMoney, stepsText, type Goal, type GoalMoney } from "@/lib/planning";
+
+/** How far along: by the money where a goal has a target for it, or else by its steps. */
+export function GoalProgress({ goal }: { goal: Goal }) {
+  const aimed = goalMoney(goal).filter((money) => money.targetMinor);
+  if (!aimed.length) return <Progress label={goal.name} done={goal.doneStepCount} total={goal.stepCount} />;
+  return aimed.map(({ currency, savedMinor, targetMinor }) => <Progress key={currency} label={`${goal.name}, saved in ${currency}`} done={savedMinor} total={targetMinor ?? 0} />);
+}
+
+export function Saved({ savedMinor, targetMinor, currency }: GoalMoney) {
+  return <><Money amountMinor={savedMinor} currency={currency} />{targetMinor ? <> of <Money amountMinor={targetMinor} currency={currency} /></> : " saved"}</>;
+}
+
+/** The same in words. */
+function GoalStanding({ goal }: { goal: Goal }) {
+  const money = goalMoney(goal);
+  return (
+    <span className="grid text-xs text-on-surface-soft">
+      {money.map((one) => <span key={one.currency}><Saved {...one} /></span>)}
+      {!money.length || goal.stepCount ? <span>{stepsText(goal)}</span> : null}
+    </span>
+  );
+}
 
 /**
  * The vision board. On a wide screen one goal is open and the others stand
@@ -37,8 +60,8 @@ export function GoalBoard({ goals, change }: { goals: Goal[]; change: Change }) 
             <h2 className="planHeading"><Link href={`/vision/${goal.id}` as Route}>{goal.name}</Link></h2>
             {goal.reason ? <p className="goalReason">{goal.reason}</p> : null}
             <div className="grid gap-1">
-              <Progress label={goal.name} done={goal.doneStepCount} total={goal.stepCount} />
-              <p className="text-xs text-on-surface-soft">{stepsText(goal)}</p>
+              <GoalProgress goal={goal} />
+              <GoalStanding goal={goal} />
             </div>
             {goal.nextStepId && goal.nextStep ? (
               <div className="goalNext">
@@ -62,9 +85,9 @@ export function GoalRow({ goals }: { goals: Goal[] }) {
         <li key={goal.id}>
           <Link href={`/vision/${goal.id}` as Route}>
             <GoalPhoto id={goal.photoId} />
-            {goal.reachedAt ? null : <Progress label={goal.name} done={goal.doneStepCount} total={goal.stepCount} />}
+            {goal.reachedAt ? null : <GoalProgress goal={goal} />}
             <span className="goalRowName">{goal.name}</span>
-            <span className="text-xs text-on-surface-soft">{goal.reachedAt ? "Reached" : stepsText(goal)}</span>
+            {goal.reachedAt ? <span className="text-xs text-on-surface-soft">Reached</span> : <GoalStanding goal={goal} />}
           </Link>
         </li>
       ))}

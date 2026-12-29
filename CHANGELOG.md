@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A goal can have money: say how much you need, or attach savings goals you already have, and put money in from the goal itself. The board and Today show how much is saved. Deleting a goal leaves its money where it is
+- The target of savings attached to a goal can be changed
+- Opening Savings goals directly no longer shows "unauthorized" above your goals
 - Week is new: how much of what you planned you did over the last seven days, what you spent, a place to write what went well, and the next seven days with your tasks on them. Drag a task to another day, or use Move
 - A day you had planned a task for still counts it as missed after you move the task on
 - Habits is new: small things to repeat every day. Tick them on Today, correct any of the last seven days, and see how many days in a row you have kept each one

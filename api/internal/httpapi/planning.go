@@ -346,6 +346,18 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		return plan.UpdateWeekReview(ctx, userID, id, today(), input)
 	}))
 
+	router.Post("/v1/goal-savings", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.GoalSavingInput) (string, error) {
+		var err error
+		if input.Currency, err = normalizeCurrency(input.Currency); err != nil {
+			return "", badRequest{err}
+		}
+		return plan.CreateGoalSaving(ctx, tx, userID, today(), input)
+	}, plan.GoalOfSaving))
+	router.Patch("/v1/goal-savings/{id}", updatePlanned(s, plan.UpdateGoalSaving))
+	router.Delete("/v1/goal-savings/{id}", s.planningRoute(http.StatusNoContent, func(r *http.Request, userID, id string) (any, error) {
+		return nil, plan.DetachGoalSaving(r.Context(), userID, id, r.URL.Query().Get("goalId"))
+	}))
+
 	// Without a goal in the address, the photo is the one at the top of Today.
 	router.Post("/v1/today/photo", s.setPhoto())
 	router.Delete("/v1/today/photo", s.deletePlanned(plan.RemovePhoto))

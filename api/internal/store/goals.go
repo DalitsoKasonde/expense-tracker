@@ -33,6 +33,8 @@ type Goal struct {
 	DoneStepCount int        `json:"doneStepCount"`
 	CreatedAt     time.Time  `json:"createdAt"`
 	UpdatedAt     time.Time  `json:"updatedAt"`
+	// What pays for it. Found separately, and never null.
+	Savings []GoalSaving `json:"savings" db:"-"`
 }
 
 type GoalStep struct {
@@ -102,10 +104,18 @@ const goalSelect = `
 // Goals lists what is still to reach, oldest first, then what has been reached,
 // latest first.
 func (s *PlanningStore) Goals(ctx context.Context, userID string, reachedToo bool) ([]Goal, error) {
-	return collect[Goal](ctx, s.db, goalSelect+`
+	goals, err := collect[Goal](ctx, s.db, goalSelect+`
 		where g.user_id = $1 and ($2 or g.reached_at is null)
 		order by g.reached_at desc nulls first, g.created_at, g.id
 	`, userID, reachedToo)
+	if err != nil {
+		return nil, err
+	}
+	savings, err := s.goalSavings(ctx, userID, "")
+	for i := range goals {
+		goals[i].Savings = append([]GoalSaving{}, savings[goals[i].ID]...)
+	}
+	return goals, err
 }
 
 func (s *PlanningStore) Goal(ctx context.Context, userID, id string) (GoalDetail, error) {
@@ -113,6 +123,11 @@ func (s *PlanningStore) Goal(ctx context.Context, userID, id string) (GoalDetail
 	if err != nil {
 		return GoalDetail{}, err
 	}
+	savings, err := s.goalSavings(ctx, userID, goal.ID)
+	if err != nil {
+		return GoalDetail{}, err
+	}
+	goal.Savings = append([]GoalSaving{}, savings[goal.ID]...)
 	steps, err := collect[GoalStep](ctx, s.db, `
 		select id::text, title, done_at is not null from goal_steps
 		where user_id = $1 and goal_id = $2 order by position
@@ -179,7 +194,7 @@ func (s *PlanningStore) UpdateGoal(ctx context.Context, userID, id string, input
 	return goal, err
 }
 
-// DeleteGoal takes its steps and its photo with it.
+// DeleteGoal takes its steps and its photo with it, and lets go of its savings.
 func (s *PlanningStore) DeleteGoal(ctx context.Context, userID, id string) error {
 	return s.change(ctx, `delete from goals where user_id = $1 and id = $2`, userID, id)
 }

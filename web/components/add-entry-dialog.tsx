@@ -113,6 +113,7 @@ type AddEntryDialogProps = {
   initialEntryKind?: EntryKind;
   initialReceivableAccountId?: string;
   initialCounterpartyName?: string;
+  initialDestinationAccountId?: string;
   /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
   tabs?: ReactNode;
   /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
@@ -121,7 +122,7 @@ type AddEntryDialogProps = {
   onTyped?: (typed: boolean) => void;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false, onTyped }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, tabs, aside = false, onTyped }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -241,14 +242,19 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
               : spendableLoadedAccounts
             ).find((account) => account.id === recallAccountForEntryKind(initialEntryKind))
           : undefined;
-        const openingAccount = rememberedForInitialKind ?? defaultSourceAccount;
+        // Money only moves between accounts in one currency, so where it is going
+        // decides where it can come from.
+        const givenDestination = (loadedAccounts ?? []).find((account) => account.id === initialDestinationAccountId);
+        const openingAccount = givenDestination
+          ? [rememberedForInitialKind, ...spendableLoadedAccounts].find((account) => account && account.id !== givenDestination.id && account.currency === givenDestination.currency)
+          : rememberedForInitialKind ?? defaultSourceAccount;
         setFormData({
           transactionDate: localDate(),
           entryKind: initialEntryKind ?? "",
           amount: "",
-          currency: openingAccount?.currency ?? userCurrency,
+          currency: openingAccount?.currency ?? givenDestination?.currency ?? userCurrency,
           accountId: openingAccount?.id ?? "",
-          destinationAccountId: defaultDestinationAccount?.id ?? "",
+          destinationAccountId: initialDestinationAccountId ? givenDestination?.id ?? "" : defaultDestinationAccount?.id ?? "",
           receivableAccountId:
             initialReceivableAccountId
             ?? (loadedAccounts ?? []).find((account) => account.accountType === "receivable")?.id
@@ -265,6 +271,11 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
           note: "",
           historicalBackfill: false,
         });
+        // Closed, or started since this device last fetched its accounts. Filling
+        // in some other account would send the money there unnoticed.
+        if (initialDestinationAccountId && !givenDestination) {
+          setError("The account this was going to is not available here. Try again once you are connected, or choose another account.");
+        }
         setInvestmentMode("existing");
         setCreatingCategory(false);
         setNewCategoryName("");
@@ -295,7 +306,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     return () => {
       ignore = true;
     };
-  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName]);
+  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId]);
 
   useEffect(() => {
     setFormData((current) =>
@@ -863,7 +874,9 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
       onClose={onClose}
       className="addEntryDialog m-auto max-h-[calc(100dvh-1rem)] w-[min(94vw,760px)] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-outline bg-surface p-0 text-on-surface shadow-md backdrop:bg-overlay"
     >
-      <div className="flex max-h-[calc(100dvh-1rem)] min-w-0 max-w-full flex-col overflow-hidden">
+      {/* A page can hold several of these. Closed, one leaves no fields behind
+          for another's labels to point at. */}
+      {open ? <div className="flex max-h-[calc(100dvh-1rem)] min-w-0 max-w-full flex-col overflow-hidden">
         <div className="mx-4 flex shrink-0 items-start justify-between gap-4 border-b border-outline py-4 sm:mx-6 sm:py-6">
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -1131,7 +1144,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                             event.target.checked &&
                             current.entryKind === "saving_transfer" &&
                             !destinationStillValid
-                              ? historicalSavingsAccounts[0]?.id ?? ""
+                              ? (initialDestinationAccountId ? "" : historicalSavingsAccounts[0]?.id ?? "")
                               : current.destinationAccountId,
                         };
                       })
@@ -1722,7 +1735,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
             </div> : null}
           </form>
         ) : null}
-      </div>
+      </div> : null}
     </dialog>
   );
 }

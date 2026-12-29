@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddEntryButton } from "@/components/add-entry-button";
 import {
@@ -36,6 +37,7 @@ function toMinor(value: string) {
 
 export default function GoalsPage() {
   const apiCall = useApiCall();
+  const sessionLoading = useSession().status === "loading";
   const { currency } = useUserCurrency();
   const [groups, setGroups] = useState<SavingsGroup[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -55,10 +57,13 @@ export default function GoalsPage() {
   }, [apiCall]);
 
   useEffect(() => {
+    // Asked before the session is known, the API refuses, and the refusal would
+    // stay on the page above the goals that load a moment later.
+    if (sessionLoading) return;
     void loadData()
       .catch((error) => setStatus(error instanceof Error ? error.message : "Failed to load savings goals"))
       .finally(() => setLoading(false));
-  }, [loadData]);
+  }, [loadData, sessionLoading]);
 
   // A transfer into a goal's savings account (e.g. via "Transfer money" above,
   // or any "Add entry" trigger elsewhere in the app) should update progress
