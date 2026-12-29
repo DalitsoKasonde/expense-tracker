@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useApiCall } from "@/lib/client-api";
 import { belongsTo, getPendingTransactions } from "@/lib/offline-db";
+import { useUserCurrency } from "@/lib/use-user-currency";
 import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
 import { LoggingGapBanner } from "@/components/logging-gap-banner";
 import { useEntriesChanged } from "@/lib/entries-bus";
@@ -28,6 +29,7 @@ import {
 import { AddEntryButton } from "@/components/add-entry-button";
 
 type InsightSummary = {
+  currency?: string;
   freeCashFlow: number;
   netWorthChange: number;
   wealthBuildRateBps?: number | null;
@@ -58,6 +60,7 @@ export default function TodayPage() {
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
   const { data, loading: dashboardLoading, error: dashboardError, reload: reloadDashboard } = useUnifiedDashboard();
+  const { currency: reportingCurrency, loading: currencyLoading } = useUserCurrency();
   const [transactions, setTransactions] = useState<TransactionRowData[]>([]);
   const [insights, setInsights] = useState<InsightSummary | null>(null);
   const [groups, setGroups] = useState<SavingsGroupResponse[]>([]);
@@ -70,6 +73,7 @@ export default function TodayPage() {
       setSecondaryLoading(false);
       return;
     }
+    if (currencyLoading) return;
     let ignore = false;
     async function loadSupportingData() {
       setSecondaryLoading(true);
@@ -79,7 +83,7 @@ export default function TodayPage() {
       // data simply renders as an empty section until the next reload.
       const [recent, insightResult, groupResult, onboarding, pending] = await Promise.all([
         api<TransactionRowData[]>("/v1/transactions?limit=5").catch(() => null),
-        api<InsightSummary>("/v1/dashboard/insights").catch(() => null),
+        api<InsightSummary>(`/v1/dashboard/insights?currency=${encodeURIComponent(reportingCurrency)}`).catch(() => null),
         api<SavingsGroupResponse[]>("/v1/savings-groups").catch(() => []),
         api<OnboardingStatus>("/v1/onboarding/status").catch(() => null),
         getPendingTransactions().catch(() => []),
@@ -102,7 +106,7 @@ export default function TodayPage() {
     }
     void loadSupportingData();
     return () => { ignore = true; };
-  }, [session?.accessToken, session?.user?.id, secondaryNonce]);
+  }, [session?.accessToken, session?.user?.id, secondaryNonce, currencyLoading, reportingCurrency]);
 
   // Saving an entry anywhere in the app (including from the sidebar/bottom
   // nav, which live outside this page) should be reflected here without a
@@ -138,6 +142,11 @@ export default function TodayPage() {
   const visibleAccountBalances = accountBalances.filter((account) => !savingsGroupAccountIds.has(account.accountId));
   const assetAccounts = visibleAccountBalances.filter((account) => account.accountClass !== "liability");
   const liabilityAccounts = outstandingLiabilityAccounts(accountBalances);
+  // Loaded separately from the dashboard, so only used when it describes the
+  // same currency: every figure here is labelled with the dashboard's.
+  const matchingInsights = insights?.currency === currency ? insights : null;
+  const freeCashFlow = matchingInsights?.freeCashFlow ?? data.freeCashFlow;
+  const alerts = matchingInsights?.alerts ?? [];
   const setupTasks = buildNextSteps({
     interests: onboardingInterests,
     hasLiabilityAccount: accountBalances.some((account) => account.accountClass === "liability"),
@@ -177,9 +186,9 @@ export default function TodayPage() {
           <p className="text-xs font-bold uppercase tracking-wider text-on-surface-soft">Next steps</p>
           <h2 id="attention-heading" className="mt-1 text-lg font-semibold text-on-surface">Needs your attention</h2>
         </div>
-        {(insights?.alerts?.length || setupTasks.length) ? (
+        {(alerts.length || setupTasks.length) ? (
           <ul className="grid gap-2">
-            {(insights?.alerts ?? []).map((alert) => <li key={alert} className="rounded-md bg-warning-soft px-4 py-3 text-sm text-on-surface">{alert}</li>)}
+            {alerts.map((alert) => <li key={alert} className="rounded-md bg-warning-soft px-4 py-3 text-sm text-on-surface">{alert}</li>)}
             {setupTasks.map((task) => (
               <li key={`${task.href} ${task.label}`}>
                 <Link
@@ -264,7 +273,7 @@ export default function TodayPage() {
         </ChartCard>
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1" aria-label="Financial insights">
           <MetricCard label="Net worth" value={formatMoney(data.netWorth, currency)} detail="Assets less liabilities" />
-          <MetricCard label="Free cash flow" value={formatMoney(insights?.freeCashFlow ?? data.freeCashFlow, currency)} tone={(insights?.freeCashFlow ?? data.freeCashFlow) >= 0 ? "savings" : "expense"} />
+          <MetricCard label="Free cash flow" value={formatMoney(freeCashFlow, currency)} tone={freeCashFlow >= 0 ? "savings" : "expense"} />
         </section>
       </div>
     </PageShell>

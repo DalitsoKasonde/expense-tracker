@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Home shows free cash flow and alerts in your own default currency. They were always worked out from kwacha, whatever currency they were labelled with
+- Loans are shown, totalled and repaid in the currency they were borrowed in. Loans in different currencies are no longer added together, on the Loans page, in Reports or in reminders
+- A repayment or further borrowing has to use an account in the loan's own currency; paying a kwacha loan from a dollar account used to count one dollar as one kwacha
+- Between midnight and 02:00 in Zambia, insights, reports and in-app notifications no longer use the previous day, which on the first of a month meant last month's figures
 - When a bond matures, its principal is no longer added to your account by itself. Home reminds you, and you confirm it from the bond with the date it arrived and the account it went into, the same way you confirm coupons. It used to be credited on the maturity date whether or not the bank had paid, and could be credited twice
 - An entry made offline that the server will not accept is no longer thrown away in silence: it stays on your device with the reason, and you can correct it, try again or discard it
 - Entries made offline cannot be recorded twice when the connection drops part-way through saving, or when the app is open in two tabs, and your balances and lists refresh once they have been uploaded

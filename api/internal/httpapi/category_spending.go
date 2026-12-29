@@ -41,7 +41,7 @@ func (s *Server) categorySpending(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	year := time.Now().Year()
+	year := dashboardAsOf(time.Now()).Year()
 	if raw := r.URL.Query().Get("year"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 2000 || parsed > 2100 {

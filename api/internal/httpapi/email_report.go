@@ -36,7 +36,7 @@ func (s *Server) emailReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now()
+	now := dashboardAsOf(time.Now())
 	year := request.Year
 	if year == 0 {
 		year = now.Year()

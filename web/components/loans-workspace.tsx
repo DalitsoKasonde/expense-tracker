@@ -4,6 +4,7 @@ import { FormDialog } from "@/components/ui/dialogs";
 import { useApiCall } from "@/lib/client-api";
 import { useEntriesChanged } from "@/lib/entries-bus";
 import { formatMoney } from "@/lib/format-money";
+import { loanTotals } from "@/lib/loan-totals";
 import { isSpendableAccount, spendableAccounts } from "@/lib/spendable-accounts";
 import { useUserCurrency } from "@/lib/use-user-currency";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -12,7 +13,7 @@ import { localDate } from "@/lib/date-terms";
 type Account = { id: string; name: string; accountType: string; accountClass: string; currency: string; isSavingsGroupAccount?: boolean };
 type SavingsGroup = { id: string; name: string; currency: string; contributedMinor: number; currentBalance: number };
 type LoanSummary = {
-  id: string; creditorName: string; loanType: string; interestMethod: string; interestRateBps?: number | null;
+  id: string; currency?: string; creditorName: string; loanType: string; interestMethod: string; interestRateBps?: number | null;
   interestTermMonths?: number | null; fixedInterestMinor: number; isForced: boolean;
   groupId?: string | null; status: string; principalBorrowed: number; remainingPrincipal: number;
   outstandingInterest: number; outstandingFees: number; totalRemainingBalance: number;
@@ -58,12 +59,17 @@ export function LoansWorkspace() {
   const eligibleGroups = useMemo(() => groups.filter((group) => group.currency === userCurrency), [groups, userCurrency]);
   const activeLoans = useMemo(() => loans.filter((loan) => loan.status === "active"), [loans]);
   const groupNames = useMemo(() => new Map(groups.map((group) => [group.id, group.name])), [groups]);
-  const totals = useMemo(() => activeLoans.reduce((result, loan) => ({
-    outstanding: result.outstanding + loan.totalRemainingBalance,
-    principal: result.principal + loan.remainingPrincipal,
-    costs: result.costs + loan.outstandingInterest + loan.outstandingFees,
-  }), { outstanding: 0, principal: 0, costs: 0 }), [activeLoans]);
+  const totals = useMemo(() => loanTotals(activeLoans, userCurrency), [activeLoans, userCurrency]);
   const selectedRepaymentLoan = activeLoans.find((loan) => loan.id === repayForm.loanId);
+  // Absent only from a copy saved on this device before the API sent it.
+  const currencyOf = (loan?: LoanSummary) => loan?.currency ?? userCurrency;
+  // A loan moves only in its own currency, so no other account can be offered.
+  const accountsFor = (loan?: LoanSummary) => cashAccounts.filter((account) => account.currency === currencyOf(loan));
+  const movementFor = (loan: LoanSummary) => (current: MovementForm): MovementForm => {
+    const usable = accountsFor(loan);
+    const cashAccountId = usable.some((account) => account.id === current.cashAccountId) ? current.cashAccountId : usable[0]?.id ?? "";
+    return { ...current, loanId: loan.id, cashAccountId };
+  };
 
   const loadData = useCallback(async () => {
     const [loadedLoans, loadedAccounts, loadedGroups] = await Promise.all([
@@ -146,7 +152,7 @@ export function LoansWorkspace() {
       await apiCall(path, { method: "POST", body: {
         ...(kind === "borrow" ? { loanId: form.loanId } : {}), cashAccountId: form.cashAccountId,
         amountMinor: toMinor(form.amount), transactionFeeMinor: toMinor(form.transactionFee),
-        currency: userCurrency, transactionDate: form.transactionDate, note: form.note || undefined,
+        currency: currencyOf(loans.find((loan) => loan.id === form.loanId)), transactionDate: form.transactionDate, note: form.note || undefined,
       }});
       if (kind === "repay") { setRepayOpen(false); setRepayForm((current) => ({ ...blankMovement(), cashAccountId: current.cashAccountId })); }
       else { setBorrowOpen(false); setBorrowForm((current) => ({ ...blankMovement(), cashAccountId: current.cashAccountId })); }
@@ -154,8 +160,8 @@ export function LoansWorkspace() {
     } catch (error) { setStatus(error instanceof Error ? error.message : `Failed to record ${kind === "repay" ? "repayment" : "borrowing"}`); } finally { setSaving(false); }
   }
 
-  function openRepayment(loan: LoanSummary) { setRepayForm((current) => ({ ...current, loanId: loan.id, amount: (loan.totalRemainingBalance / 100).toFixed(2) })); setRepayOpen(true); }
-  function openBorrowing(loan: LoanSummary) { setBorrowForm((current) => ({ ...current, loanId: loan.id })); setBorrowOpen(true); }
+  function openRepayment(loan: LoanSummary) { setRepayForm((current) => ({ ...movementFor(loan)(current), amount: fromMinor(loan.totalRemainingBalance) })); setRepayOpen(true); }
+  function openBorrowing(loan: LoanSummary) { setBorrowForm(movementFor(loan)); setBorrowOpen(true); }
 
   return (
     <section className="settingsSection grid gap-6">
@@ -168,9 +174,9 @@ export function LoansWorkspace() {
       </div>
 
       <div className="statsGrid">
-        <div className="statCard"><span className="muted">Total outstanding</span><strong>{formatMoney(totals.outstanding, userCurrency)}</strong></div>
-        <div className="statCard"><span className="muted">Principal left</span><strong>{formatMoney(totals.principal, userCurrency)}</strong></div>
-        <div className="statCard"><span className="muted">Interest and fees left</span><strong>{formatMoney(totals.costs, userCurrency)}</strong></div>
+        <div className="statCard"><span className="muted">Total outstanding</span>{totals.map((total) => <strong key={total.currency}>{formatMoney(total.outstanding, total.currency)}</strong>)}</div>
+        <div className="statCard"><span className="muted">Principal left</span>{totals.map((total) => <strong key={total.currency}>{formatMoney(total.principal, total.currency)}</strong>)}</div>
+        <div className="statCard"><span className="muted">Interest and fees left</span>{totals.map((total) => <strong key={total.currency}>{formatMoney(total.costs, total.currency)}</strong>)}</div>
       </div>
 
       <section className="card settingsListPanel overflow-hidden">
@@ -180,8 +186,8 @@ export function LoansWorkspace() {
         {loans.length ? <div className="overflow-x-auto"><table className="dataTable"><thead><tr><th>Lender</th><th>Outstanding</th><th>Breakdown</th><th>Status</th><th>Actions</th></tr></thead><tbody>
           {loans.map((loan) => <tr key={loan.id}>
             <td data-label="Lender"><strong>{loan.creditorName}</strong><div className="resourceMeta"><span className="metaBadge">{loan.isForced ? "Forced" : loan.loanType}</span>{loan.groupId ? <span className="metaBadge">Savings group</span> : null}</div></td>
-            <td data-label="Outstanding"><strong>{formatMoney(loan.totalRemainingBalance, userCurrency)}</strong></td>
-            <td data-label="Breakdown" className="text-on-surface-soft">Principal {formatMoney(loan.remainingPrincipal, userCurrency)} · costs {formatMoney(loan.outstandingInterest + loan.outstandingFees, userCurrency)}</td>
+            <td data-label="Outstanding"><strong>{formatMoney(loan.totalRemainingBalance, currencyOf(loan))}</strong></td>
+            <td data-label="Breakdown" className="text-on-surface-soft">Principal {formatMoney(loan.remainingPrincipal, currencyOf(loan))} · costs {formatMoney(loan.outstandingInterest + loan.outstandingFees, currencyOf(loan))}</td>
             <td data-label="Status"><span className="metaBadge">{loan.status}</span>{loan.groupId && loan.status === "active" ? <div className="muted">Pending back to {groupNames.get(loan.groupId) ?? "group"}</div> : null}</td>
             <td data-label="Actions"><div className="flex flex-wrap gap-2">{loan.status === "active" ? <><button className="btn btn-primary" type="button" onClick={() => openRepayment(loan)}>Record repayment</button><button className="btn btn-ghost" type="button" onClick={() => openBorrowing(loan)}>Borrow more</button></> : null}<button className="btn btn-ghost" type="button" onClick={() => openEdit(loan)}>Edit</button></div></td>
           </tr>)}
@@ -213,11 +219,11 @@ export function LoansWorkspace() {
       </FormDialog>
 
       <FormDialog open={repayOpen} title={`Repay ${selectedRepaymentLoan?.creditorName ?? "loan"}`} description={selectedRepaymentLoan?.groupId ? `This payment will also increase ${groupNames.get(selectedRepaymentLoan.groupId) ?? "the savings group"}'s balance.` : "Payments clear fees, then interest, then principal."} submitLabel="Record repayment" pending={saving} error={status.startsWith("Failed") ? status : undefined} onSubmit={(event) => recordMovement(event, "repay")} onClose={() => setRepayOpen(false)}>
-        <MovementFields prefix="repay" form={repayForm} setForm={setRepayForm} accounts={cashAccounts} />
-        {selectedRepaymentLoan ? <p className="mt-4 rounded-md border border-outline bg-surface-soft p-3 text-sm text-on-surface-soft">Outstanding: {formatMoney(selectedRepaymentLoan.totalRemainingBalance, userCurrency)}. The suggested amount pays it off in full; you can enter a partial payment.</p> : null}
+        <MovementFields prefix="repay" form={repayForm} setForm={setRepayForm} accounts={accountsFor(selectedRepaymentLoan)} />
+        {selectedRepaymentLoan ? <p className="mt-4 rounded-md border border-outline bg-surface-soft p-3 text-sm text-on-surface-soft">Outstanding: {formatMoney(selectedRepaymentLoan.totalRemainingBalance, currencyOf(selectedRepaymentLoan))}. The suggested amount pays it off in full; you can enter a partial payment.</p> : null}
       </FormDialog>
 
-      <FormDialog open={borrowOpen} title="Record more money from this loan" description="Adds money to your selected account and increases the loan principal." submitLabel="Record money received" pending={saving} error={status.startsWith("Failed") ? status : undefined} onSubmit={(event) => recordMovement(event, "borrow")} onClose={() => setBorrowOpen(false)}><MovementFields prefix="borrow" form={borrowForm} setForm={setBorrowForm} accounts={cashAccounts} /></FormDialog>
+      <FormDialog open={borrowOpen} title="Record more money from this loan" description="Adds money to your selected account and increases the loan principal." submitLabel="Record money received" pending={saving} error={status.startsWith("Failed") ? status : undefined} onSubmit={(event) => recordMovement(event, "borrow")} onClose={() => setBorrowOpen(false)}><MovementFields prefix="borrow" form={borrowForm} setForm={setBorrowForm} accounts={accountsFor(loans.find((loan) => loan.id === borrowForm.loanId))} /></FormDialog>
     </section>
   );
 }

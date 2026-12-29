@@ -31,6 +31,8 @@ type Loan struct {
 
 type LoanSummary struct {
 	Loan
+	// Currency every amount below is in: that of the account carrying the debt.
+	Currency                string `json:"currency"`
 	PrincipalBorrowed       int64  `json:"principalBorrowed"`
 	PrincipalRepaid         int64  `json:"principalRepaid"`
 	RemainingPrincipal      int64  `json:"remainingPrincipal"`
@@ -307,6 +309,13 @@ func (s *LoanStore) RecordBorrowed(ctx context.Context, userID string, input Rec
 	if err != nil {
 		return LoanRepaymentResult{}, err
 	}
+	currency, err := s.loanCurrency(ctx, loan)
+	if err != nil {
+		return LoanRepaymentResult{}, err
+	}
+	if err := checkLoanCurrency(currency, input.Currency); err != nil {
+		return LoanRepaymentResult{}, err
+	}
 
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -428,6 +437,10 @@ func (s *LoanStore) RecordRepayment(ctx context.Context, userID string, input Re
 
 	summary, err := s.GetSummary(ctx, userID, input.LoanID)
 	if err != nil {
+		return LoanRepaymentResult{}, err
+	}
+
+	if err := checkLoanCurrency(summary.Currency, input.Currency); err != nil {
 		return LoanRepaymentResult{}, err
 	}
 
@@ -703,8 +716,38 @@ func (s *LoanStore) Update(ctx context.Context, userID, loanID string, input Upd
 	return s.GetSummary(ctx, userID, loanID)
 }
 
+func (s *LoanStore) loanCurrency(ctx context.Context, loan Loan) (string, error) {
+	var currency string
+	err := s.db.QueryRow(ctx, `
+		select currency from accounts where id = $1 and user_id = $2
+	`, loan.LiabilityAccountID, loan.UserID).Scan(&currency)
+	return currency, err
+}
+
+// checkLoanCurrency refuses a movement in anything but the loan's own currency.
+// Amounts are minor units with no rate attached, so taking a dollar payment
+// against a kwacha loan would settle it at one for one.
+func checkLoanCurrency(loanCurrency, movementCurrency string) error {
+	if loanCurrency != movementCurrency {
+		return LoanCurrencyError{Currency: loanCurrency}
+	}
+	return nil
+}
+
+// LoanCurrencyError says which currency a loan's money has to move in.
+type LoanCurrencyError struct{ Currency string }
+
+func (e LoanCurrencyError) Error() string {
+	return fmt.Sprintf("this loan is in %s, so choose one of your accounts in %s", e.Currency, e.Currency)
+}
+
 func (s *LoanStore) summaryForLoan(ctx context.Context, loan Loan) (LoanSummary, error) {
 	summary := LoanSummary{Loan: loan}
+	currency, err := s.loanCurrency(ctx, loan)
+	if err != nil {
+		return LoanSummary{}, err
+	}
+	summary.Currency = currency
 	if err := s.db.QueryRow(ctx, `
 		select
 			coalesce(sum(case when account_id = $2 and entry_kind = 'income_borrowed' then amount else 0 end), 0)::bigint,
@@ -851,7 +894,7 @@ func validateLoanCashAccount(ctx context.Context, tx pgx.Tx, userID, accountID, 
 		return err
 	}
 	if !valid {
-		return errors.New("select an account in the loan currency")
+		return LoanCurrencyError{Currency: currency}
 	}
 	return nil
 }

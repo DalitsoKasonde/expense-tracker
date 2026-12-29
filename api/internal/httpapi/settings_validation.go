@@ -104,7 +104,10 @@ func normalizeAllowedValue(value string, fallback string, allowed map[string]str
 }
 
 func writeSettingsError(w http.ResponseWriter, err error, genericMessage string) {
+	var loanCurrency store.LoanCurrencyError
 	switch {
+	case errors.As(err, &loanCurrency):
+		http.Error(w, loanCurrency.Error(), http.StatusBadRequest)
 	case errors.Is(err, store.ErrAccountHasBalance):
 		http.Error(w, "account still has money or debt; move the balance to zero before deleting it", http.StatusBadRequest)
 	case errors.Is(err, store.ErrAccountHasTransactions):

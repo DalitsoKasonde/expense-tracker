@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
@@ -114,26 +116,44 @@ func buildNotifications(in notificationInputs) []notificationItem {
 			"Free cash flow is negative this month.", "warning", "/reports")
 	}
 
-	activeLoanCount := 0
-	totalDebtRemaining := int64(0)
-	for _, loan := range in.Loans {
-		if loan.TotalRemainingBalance <= 0 {
-			continue
-		}
-		activeLoanCount++
-		totalDebtRemaining += loan.TotalRemainingBalance
-	}
-	if activeLoanCount > 0 {
+	debts := debtRemainingByCurrency(in.Loans)
+	if len(debts) > 0 {
 		add(notificationLoanBalance, "Outstanding loan balance",
 			"You still have active loan balances to monitor in the Loans section. Total remaining debt is "+
-				formatMinorAsMoney(totalDebtRemaining, in.Currency)+".", "info", "/loans")
+				formatDebts(debts, in.Currency)+".", "info", "/loans")
 	}
-	if activeLoanCount > 0 && current.FreeCashFlow < 0 {
+	if len(debts) > 0 && current.FreeCashFlow < 0 {
 		add(notificationLoanCashFlow, "Debt and cash flow need attention",
 			"Loan balances are still open while free cash flow is negative this month.", "warning", "/reports")
 	}
 
 	return items
+}
+
+// formatDebts names each currency's debt separately, the person's own first.
+// Every debt is a real one, so none is left out for being in another currency.
+func formatDebts(debts map[string]int64, own string) string {
+	currencies := slices.SortedFunc(maps.Keys(debts), func(a, b string) int {
+		if a == own || b == own {
+			if a == b {
+				return 0
+			}
+			if a == own {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	amounts := make([]string, 0, len(currencies))
+	for _, currency := range currencies {
+		amounts = append(amounts, formatMinorAsMoney(debts[currency], currency))
+	}
+	if len(amounts) < 2 {
+		return strings.Join(amounts, "")
+	}
+	last := len(amounts) - 1
+	return strings.Join(amounts[:last], ", ") + " and " + amounts[last]
 }
 
 // filterNotifications drops the types a person muted. Muting is an email-only
