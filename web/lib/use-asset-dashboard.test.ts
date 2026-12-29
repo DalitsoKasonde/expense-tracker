@@ -4,12 +4,16 @@ import { useAssetDashboard } from "./use-asset-dashboard";
 
 const apiCall = vi.hoisted(() => vi.fn());
 const preference = vi.hoisted(() => ({ currency: "ZMW", loading: false }));
-const session = { data: { accessToken: "t" } };
+const session = vi.hoisted(() => ({ data: { accessToken: "t" } as { accessToken: string } | null, status: "authenticated" }));
+const reloadPage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/reload-page", () => ({ reloadPage }));
 vi.mock("next-auth/react", () => ({ useSession: () => session }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => apiCall }));
 vi.mock("./use-user-currency", () => ({ useUserCurrency: () => preference }));
 
 beforeEach(() => {
+  Object.assign(session, { data: { accessToken: "t" }, status: "authenticated" });
+  reloadPage.mockReset();
   apiCall.mockReset().mockImplementation((path: string) => {
     if (path === "/v1/assets") return Promise.resolve([{ id: "usd-bond", currency: "USD" }]);
     const currency = path.split("currency=")[1];
@@ -68,4 +72,23 @@ it("keeps loading while the preferred currency is still on its way", async () =>
   preference.loading = false;
   rerender();
   await waitFor(() => expect(result.current.asset).toBeTruthy());
+});
+
+it.each([
+  ["has ended", { data: null, status: "unauthenticated" }],
+  ["could not be renewed", { data: { accessToken: "" }, status: "authenticated" }],
+])("says so instead of loading forever when the sign-in %s", async (_case, state) => {
+  Object.assign(session, state);
+  const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.error).toMatch(/sign-in could not be confirmed/);
+  expect(apiCall).not.toHaveBeenCalled();
+  act(() => result.current.retry());
+  expect(reloadPage).toHaveBeenCalledOnce();
+});
+
+it("keeps loading while the sign-in is still being checked", () => {
+  Object.assign(session, { data: null, status: "loading" });
+  const { result } = renderHook(() => useAssetDashboard("zmw-bond"));
+  expect(result.current).toMatchObject({ loading: true, error: null });
 });

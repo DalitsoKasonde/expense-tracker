@@ -16,6 +16,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
 }));
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: { accessToken: "token" }, status: "authenticated" }),
+}));
+
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 vi.mock("@/lib/use-unified-dashboard", () => ({

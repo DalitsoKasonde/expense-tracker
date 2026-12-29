@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
 import { useApiCall } from "@/lib/client-api";
+import { reloadPage } from "@/lib/reload-page";
 import { useUnifiedDashboard } from "./use-unified-dashboard";
 
 /**
@@ -12,6 +14,7 @@ import { useUnifiedDashboard } from "./use-unified-dashboard";
  * it is held in and loads that dashboard instead.
  */
 export function useAssetDashboard(assetId: string) {
+  const { data: session, status } = useSession();
   const apiCall = useApiCall();
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
@@ -49,13 +52,20 @@ export function useAssetDashboard(assetId: string) {
   const switching = missing && !error && Boolean(currency) && data?.currency !== currency;
   const lookupFailure = lookup?.assetId === assetId ? lookup.failure : undefined;
   // Only when there is nothing to show: a failed refresh keeps the last figures.
-  const loadError = asset ? null : lookupFailure ?? error;
+  // Without a token no request is ever sent, so neither figures nor an error would
+  // arrive. A sign-in can also be "authenticated" with an empty token, when it
+  // could not be renewed.
+  const signedOut = status !== "loading" && !session?.accessToken;
+  const signInError = signedOut && !data ? "Your sign-in could not be confirmed. Check your connection and try again." : null;
+  const loadError = asset ? null : lookupFailure ?? error ?? signInError;
   const retry = () => {
-    if (lookupFailure) setLookup(null);
+    // Asking again needs a token; loading the page renews it or leads to sign-in.
+    if (signedOut) reloadPage();
+    else if (lookupFailure) setLookup(null);
     else reload();
   };
   // The dashboard is not "loading" until the session and preferred currency are
   // known. Nothing has been looked for yet, so nothing can be called missing.
-  const notStarted = !data && !error;
+  const notStarted = !data && !error && !signedOut;
   return { data, asset, loading: loading || notStarted || needsLookup || switching, error: loadError, reload, retry };
 }

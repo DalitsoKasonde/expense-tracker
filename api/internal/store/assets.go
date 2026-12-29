@@ -138,13 +138,15 @@ func lockAssetForEntry(ctx context.Context, tx pgx.Tx, userID, assetID, currency
 	return nil
 }
 
-// checkReceivingAccount refuses an account the money would not count towards.
+// checkReceivingAccount refuses an account the money would not count towards, or
+// one where nobody would see it: closed, or money owed by someone else.
 func checkReceivingAccount(ctx context.Context, tx pgx.Tx, userID, accountID, currency string) error {
 	var usable bool
 	if err := tx.QueryRow(ctx, `
 		select exists (
 			select 1 from accounts
 			where id = $1 and user_id = $2 and currency = $3 and account_class = 'asset'
+			  and account_type <> 'receivable' and archived_at is null
 		)
 	`, accountID, userID, currency).Scan(&usable); err != nil {
 		return err

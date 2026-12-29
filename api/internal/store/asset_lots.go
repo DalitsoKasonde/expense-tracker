@@ -462,7 +462,7 @@ func (s *AssetLotStore) RecordDividend(ctx context.Context, userID string, input
 				user_id, asset_id, transaction_id, quantity, remaining_quantity, unit_cost, unit_price,
 				fees, total_cost, acquired_at, acquisition_date
 			)
-			values ($1, $2, $3, $4, $4, $5, $5, 0, $6, $7, $7)
+			values ($1, $2, $3, $4::numeric, $4::numeric, $5::bigint, $5::bigint, 0, $6, $7::date, $7::date)
 		`, userID, input.AssetID, dripTx.ID, quantity, input.ReinvestmentPrice, input.AmountMinor, input.ExecutionDate); err != nil {
 			return EquityActionResult{}, err
 		}

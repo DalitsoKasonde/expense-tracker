@@ -96,6 +96,19 @@ func TestACurrencyChangeCannotPassAnEntryInProgress(t *testing.T) {
 		"dividend": func(_ *ledger, asset, account string) (string, map[string]any) {
 			return "/v1/assets/" + asset + "/dividends", map[string]any{"cashAccountId": account, "amountMinor": 100, "currency": "ZMW", "executionDate": "2026-12-01"}
 		},
+		"reinvested coupon": func(l *ledger, asset, account string) (string, map[string]any) {
+			bond := l.maturedBond(context.Background(), "Paying bond", account)
+			var coupon string
+			if err := l.db.QueryRow(context.Background(), `
+				select id from bond_cashflows where asset_id = $1 and event_type = 'coupon'
+			`, bond).Scan(&coupon); err != nil {
+				l.t.Fatal(err)
+			}
+			return "/v1/bonds/" + bond + "/cashflows/" + coupon + "/confirm", map[string]any{
+				"historicalBackfill": true, "grossAmountMinor": 600, "paymentDate": "2020-01-01",
+				"destination": "stock", "destinationAssetId": asset, "unitPriceMinor": 100,
+			}
+		},
 	}
 	for name, entry := range entries {
 		t.Run(name, func(t *testing.T) {
@@ -105,6 +118,7 @@ func TestACurrencyChangeCannotPassAnEntryInProgress(t *testing.T) {
 			account := l.account("Airtel", "cash", 1_000)
 			asset := l.emptyAsset(ctx, "Contested", "ZMW")
 
+			path, body := entry(l, asset, account)
 			change, err := l.db.Begin(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -113,7 +127,6 @@ func TestACurrencyChangeCannotPassAnEntryInProgress(t *testing.T) {
 			if _, err := change.Exec(ctx, `update assets set currency = 'USD' where id = $1`, asset); err != nil {
 				t.Fatal(err)
 			}
-			path, body := entry(l, asset, account)
 			status := make(chan int, 1)
 			go func() { status <- l.send("POST", path, "", body).Code }()
 			l.waitForBlocked(ctx, change, 1, nil)
@@ -166,6 +179,10 @@ func TestSalesAndDividendsStayWithTheInvestment(t *testing.T) {
 	dollars := l.id(l.send("POST", "/v1/accounts", "", map[string]any{
 		"name": "Dollars", "accountType": "cash", "accountClass": "asset", "currency": "USD", "openingBalanceMinor": 0,
 	}), http.StatusCreated)
+	closed, owed := l.account("Closed", "cash", 0), l.account("Owed to me", "receivable", 0)
+	if _, err := l.db.Exec(ctx, `update accounts set archived_at = now() where id = $1`, closed); err != nil {
+		t.Fatal(err)
+	}
 	asset := l.emptyAsset(ctx, "Zanaco", "ZMW")
 	theirs := stranger.emptyAsset(ctx, "Private", "ZMW")
 	l.id(l.send("POST", "/v1/transactions", "", map[string]any{
@@ -180,6 +197,8 @@ func TestSalesAndDividendsStayWithTheInvestment(t *testing.T) {
 		"in its own currency":        {asset, kwacha, "ZMW", http.StatusCreated},
 		"in another currency":        {asset, dollars, "USD", http.StatusBadRequest},
 		"into another currency":      {asset, dollars, "ZMW", http.StatusBadRequest},
+		"into a closed account":      {asset, closed, "ZMW", http.StatusBadRequest},
+		"into money owed":            {asset, owed, "ZMW", http.StatusBadRequest},
 		"on someone else's property": {theirs, kwacha, "ZMW", http.StatusBadRequest},
 	} {
 		dividend := map[string]any{"cashAccountId": test.account, "amountMinor": 50, "currency": test.currency, "executionDate": "2026-12-02"}
@@ -205,5 +224,28 @@ func TestAValuationMustBeInTheInvestmentsCurrency(t *testing.T) {
 		if response.Code != want && !(want == http.StatusOK && response.Code == http.StatusCreated) {
 			t.Errorf("%s: status = %d: %s", currency, response.Code, response.Body)
 		}
+	}
+}
+
+func TestAPastReinvestedDividendAddsShares(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	asset := l.emptyAsset(ctx, "Reinvested", "ZMW")
+	response := l.send("POST", "/v1/assets/"+asset+"/dividends", "", map[string]any{
+		"amountMinor": 500, "currency": "ZMW", "executionDate": "2026-12-01",
+		"dividendDisposition": "drip", "reinvestmentPriceMinor": 200, "historicalBackfill": true,
+	})
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d: %s", response.Code, response.Body)
+	}
+	var quantity, remaining float64
+	var price, cost int64
+	if err := l.db.QueryRow(ctx, `
+		select quantity::float8, remaining_quantity::float8, unit_price, total_cost from asset_lots where asset_id = $1
+	`, asset).Scan(&quantity, &remaining, &price, &cost); err != nil {
+		t.Fatal(err)
+	}
+	if quantity != 2.5 || remaining != 2.5 || price != 200 || cost != 500 {
+		t.Errorf("lot = %v (%v left) at %d costing %d", quantity, remaining, price, cost)
 	}
 }
