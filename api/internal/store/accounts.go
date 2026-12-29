@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -312,23 +314,89 @@ func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
 	}
 
 	if transactionCount > 0 {
-		tag, err := tx.Exec(ctx, `
-			update accounts
-			set archived_at = now()
-			where id = $1 and user_id = $2 and archived_at is null
-		`, id, userID)
-		if err := normalizeExecResult(tag, err); err != nil {
-			return err
-		}
-		return tx.Commit(ctx)
+		return closeAccount(ctx, tx, id, userID)
 	}
 
-	tag, err := tx.Exec(ctx, `
+	// Deleted entries, and a bond or loan that names the account, still refer to
+	// it. The database refuses to remove it then, so it is closed instead.
+	attempt, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := attempt.Exec(ctx, `
 		delete from accounts
 		where id = $1 and user_id = $2
+	`, id, userID)
+	if IsInvalidReference(err) {
+		if err := attempt.Rollback(ctx); err != nil {
+			return err
+		}
+		return closeAccount(ctx, tx, id, userID)
+	}
+	if err := normalizeExecResult(tag, err); err != nil {
+		return err
+	}
+	if err := attempt.Commit(ctx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func closeAccount(ctx context.Context, tx pgx.Tx, id, userID string) error {
+	tag, err := tx.Exec(ctx, `
+		update accounts
+		set archived_at = now()
+		where id = $1 and user_id = $2 and archived_at is null
 	`, id, userID)
 	if err := normalizeExecResult(tag, err); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// LockEntryAccounts checks that the accounts an entry moves through are this
+// person's, open and in its currency, and keeps them so until the entry is
+// saved. An earlier check alone leaves room for an account to be closed or change
+// currency in between. Blank ids are skipped; locking in id order, as deleting an
+// entry does, keeps two entries from waiting on each other.
+func LockEntryAccounts(ctx context.Context, tx pgx.Tx, userID, currency string, accountIDs ...string) error {
+	wanted := map[string]bool{}
+	for _, id := range accountIDs {
+		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
+			wanted[id] = true
+		}
+	}
+	rows, err := tx.Query(ctx, `
+		select currency, archived_at is not null
+		from accounts
+		where user_id = $1 and id = any($2::uuid[])
+		order by id
+		for share
+	`, userID, slices.Collect(maps.Keys(wanted)))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := 0
+	for rows.Next() {
+		var accountCurrency string
+		var closed bool
+		if err := rows.Scan(&accountCurrency, &closed); err != nil {
+			return err
+		}
+		if closed {
+			return ErrEntryAccountClosed
+		}
+		if accountCurrency != currency {
+			return invalid("entry currency must match the account it moves through")
+		}
+		found++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if found != len(wanted) {
+		return invalid("the account must be active and belong to the signed-in user")
+	}
+	return nil
 }

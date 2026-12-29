@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- An account whose entries have all been deleted can be removed; it used to fail with an error
+- An entry can no longer be moved out of an account you have closed, or saved into one that is being closed or changing currency at that moment
 - Home shows free cash flow and alerts in your own default currency. They were always worked out from kwacha, whatever currency they were labelled with
 - Loans are shown, totalled and repaid in the currency they were borrowed in. Loans in different currencies are no longer added together, on the Loans page, in Reports or in reminders
 - A repayment or further borrowing has to use an account in the loan's own currency; paying a kwacha loan from a dollar account used to count one dollar as one kwacha

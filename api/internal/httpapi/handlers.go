@@ -721,6 +721,11 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if err := store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, currency, req.AccountID, stringOrEmpty(req.DestinationAccountID)); err != nil {
+		writeEntryAccountError(w, r, "transactions.lock_accounts", "could not record the transaction", err)
+		return
+	}
+
 	transaction := store.Transaction{
 		UserID:               claims.UserID,
 		TransactionDate:      req.TransactionDate,
@@ -905,6 +910,29 @@ func validateEntryAccountCurrency(account store.Account, currency string) error 
 		return errors.New("entry currency must match the account it moves through")
 	}
 	return nil
+}
+
+func stringOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+// writeEntryAccountError answers 400 for an account that can no longer take the
+// entry, so an offline queue shows it to the person instead of retrying forever.
+func writeEntryAccountError(w http.ResponseWriter, r *http.Request, operation, genericMessage string, err error) {
+	var invalid store.ValidationError
+	switch {
+	case errors.Is(err, store.ErrEntryAccountClosed):
+		http.Error(w, "this entry belongs to an account you have closed", http.StatusBadRequest)
+	case errors.As(err, &invalid):
+		http.Error(w, invalid.Error(), http.StatusBadRequest)
+	case store.IsInvalidReference(err):
+		http.Error(w, invalidEntryReference, http.StatusBadRequest)
+	default:
+		writeInternalError(w, r, operation, genericMessage, err)
+	}
 }
 
 func validateTransferAccounts(source, destination store.Account, currency string) error {
@@ -1099,6 +1127,14 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer dbTx.Rollback(r.Context())
+
+	// The accounts it is leaving count too: taking an entry out of a closed one
+	// would give it a balance again, on an account no screen shows.
+	if err := store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, existing.Currency,
+		req.AccountID, stringOrEmpty(req.DestinationAccountID), existing.AccountID, stringOrEmpty(existing.DestinationAccountID)); err != nil {
+		writeEntryAccountError(w, r, "transactions.update.lock_accounts", "failed to update transaction", err)
+		return
+	}
 
 	result, err := s.transactions.UpdateWithTx(r.Context(), dbTx, id, claims.UserID, tx)
 	if err != nil {
