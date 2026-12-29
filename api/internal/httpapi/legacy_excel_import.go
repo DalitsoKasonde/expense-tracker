@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
 
 var legacyWorkbookYearPattern = regexp.MustCompile(`(?:19|20)\d{2}`)
@@ -39,16 +41,7 @@ type legacyImportRawRow struct {
 	ExactDateKnown  bool    `json:"exactDateKnown"`
 }
 
-type legacyMappedTransaction struct {
-	TransactionDate  string  `json:"transactionDate"`
-	EntryKind        string  `json:"entryKind"`
-	Amount           int64   `json:"amount"`
-	Currency         string  `json:"currency"`
-	AccountID        string  `json:"accountId"`
-	CategoryName     *string `json:"categoryName,omitempty"`
-	IncomeSourceName *string `json:"incomeSourceName,omitempty"`
-	Note             *string `json:"note,omitempty"`
-}
+type legacyMappedTransaction = store.ImportEntry
 
 type workbookXML struct {
 	Sheets []workbookSheetXML `xml:"sheets>sheet"`

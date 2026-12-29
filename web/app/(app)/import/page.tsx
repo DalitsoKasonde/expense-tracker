@@ -1,60 +1,12 @@
 "use client";
 
-import { useSession } from "next-auth/react";
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  PageHeader,
-  PageShell,
-} from "@/components/ui";
-import { getApiBaseUrl } from "@/lib/client-api";
-
-interface Import {
-  id: string;
-  fileName?: string;
-  status: string;
-  createdAt: string;
-  error?: string;
-}
+import { AsyncErrorState, buttonClass, EmptyState, LoadingSkeleton, PageHeader, PageShell } from "@/components/ui";
+import { importStatusLabel, missingRows, useImportData, type ImportRecord } from "@/lib/imports";
 
 export default function ImportPage() {
-  const { data: session } = useSession();
-  const [imports, setImports] = useState<Import[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!session?.accessToken) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchImports = async () => {
-      try {
-        const response = await fetch(
-          `${getApiBaseUrl()}/v1/imports`,
-          {
-            headers: {
-              Authorization: `Bearer ${session.accessToken}`,
-            },
-            credentials: "include",
-          }
-        );
-
-        if (response.ok) {
-          const json = await response.json();
-          setImports(json || []);
-        }
-      } catch (err) {
-        console.error("Failed to fetch imports", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchImports();
-  }, [session?.accessToken]);
-
-  if (loading) return <div className="page-shell">Loading...</div>;
+  const { data, loading, error, retry } = useImportData<ImportRecord[] | null>("/v1/imports");
+  const imports = data ?? [];
 
   return (
     <PageShell>
@@ -65,36 +17,37 @@ export default function ImportPage() {
           subtitle="Review uploaded workbooks, confirm prepared transactions, or undo an import."
         />
 
-        <Link href="/import/new" className="btn btn-primary btn-block">
+        <Link href="/import/new" className={buttonClass({ block: true })}>
           Upload Excel
         </Link>
 
-        {imports.length === 0 ? (
-          <p className="muted">No imports yet.</p>
+        {loading ? (
+          <LoadingSkeleton />
+        ) : error ? (
+          <AsyncErrorState title="We could not load your imports" description={error} onRetry={retry} />
+        ) : imports.length === 0 ? (
+          <EmptyState title="No imports yet" description="Workbooks you upload are listed here." />
         ) : (
           <div className="transactionList">
-            {imports.map((imp) => (
-              <Link
-                key={imp.id}
-                href={`/import/${imp.id}`}
-                className="transactionItem"
-              >
-                <div>
-                  <p className="font-semibold">
-                    {imp.fileName || "Workbook import"}
-                  </p>
-                  <p className="muted text-sm mt-1">
-                    {imp.status.replace(/_/g, " ").toUpperCase()} ·{" "}
-                    {new Date(imp.createdAt).toLocaleDateString()}
-                  </p>
-                  {imp.error && (
-                    <p className="text-sm mt-1 text-negative" role="alert">
-                      {imp.error}
+            {imports.map((imp) => {
+              const missing = missingRows(imp);
+              return (
+                <Link key={imp.id} href={`/import/${imp.id}`} className="transactionItem">
+                  <div>
+                    <p className="font-semibold">{imp.fileName || "Workbook import"}</p>
+                    <p className="muted text-sm mt-1">
+                      {importStatusLabel(imp.status)} · {new Date(imp.createdAt).toLocaleDateString()}
                     </p>
-                  )}
-                </div>
-              </Link>
-            ))}
+                    {imp.error ? <p className="text-sm mt-1 text-negative">{imp.error}</p> : null}
+                    {missing > 0 ? (
+                      <p className="text-sm mt-1 text-negative">
+                        {missing} of {imp.rowCount} rows were not recorded
+                      </p>
+                    ) : null}
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>

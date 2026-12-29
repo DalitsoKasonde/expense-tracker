@@ -1,167 +1,127 @@
 "use client";
 
-import { useSession } from "next-auth/react";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getApiBaseUrl } from "@/lib/client-api";
-import { PageShell } from "@/components/ui";
-
-interface ImportRow {
-  id: string;
-  rawData: {
-    fileName?: string;
-    sheetName?: string;
-    label?: string;
-    approximateDate?: string;
-    amountDisplay?: number;
-  };
-  mapped?: {
-    entryKind?: string;
-    transactionDate?: string;
-    categoryName?: string;
-    incomeSourceName?: string;
-  };
-  error?: string;
-}
-
-interface Import {
-  id: string;
-  status: string;
-  rows: ImportRow[];
-}
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  AsyncErrorState,
+  Button,
+  buttonClass,
+  EmptyState,
+  LoadingSkeleton,
+  Money,
+  PageHeader,
+  PageShell,
+} from "@/components/ui";
+import { useApiCall } from "@/lib/client-api";
+import { importKindLabel, importStatusLabel, importTotals, useImportData, type ImportRecord } from "@/lib/imports";
 
 export default function PreviewPage() {
-  const { data: session } = useSession();
-  const params = useParams<{ id: string }>();
+  const importId = useParams<{ id: string }>()?.id ?? "";
   const router = useRouter();
-  const importId = params?.id ?? "";
-
-  const [imp, setImp] = useState<Import | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const apiCall = useApiCall();
+  const { data: imp, loading, error, notFound, retry } = useImportData<ImportRecord>(`/v1/imports/${importId}/preview`);
   const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
 
-  useEffect(() => {
-    if (!session?.accessToken || !importId) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchImport = async () => {
-      try {
-        const response = await fetch(
-          `${getApiBaseUrl()}/v1/imports/${importId}/preview`,
-          {
-            headers: {
-              Authorization: `Bearer ${session.accessToken}`,
-            },
-            credentials: "include",
-          }
-        );
-
-        if (response.ok) {
-          const json = await response.json();
-          setImp(json);
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load preview");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchImport();
-  }, [importId, session?.accessToken]);
-
-  const handleConfirm = async () => {
-    if (!imp || !session?.accessToken || !importId) return;
-
+  const confirm = async () => {
     setConfirming(true);
+    setConfirmError("");
     try {
-      const response = await fetch(
-        `${getApiBaseUrl()}/v1/imports/${importId}/confirm`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${session.accessToken}`,
-          },
-          credentials: "include",
-        }
-      );
-
-      if (response.ok) {
-        router.push("/import");
-      } else {
-        setError("Failed to confirm import");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Confirm failed");
+      await apiCall(`/v1/imports/${importId}/confirm`, { method: "POST" });
+      router.push("/import");
+    } catch (reason) {
+      setConfirmError(reason instanceof Error ? reason.message : "Nothing was imported. Try again.");
     } finally {
       setConfirming(false);
     }
   };
 
-  if (loading) return <div className="page-shell">Loading...</div>;
-  if (!imp) return <div className="page-shell">Import not found</div>;
+  const rows = imp?.rows ?? [];
+  const back = <Link href="/import" className={buttonClass({ variant: "ghost" })}>Back</Link>;
 
   return (
     <PageShell>
       <section className="workspaceStack">
-        <h1 className="pageTitle">Preview Import</h1>
+        <PageHeader
+          eyebrow="Imports"
+          title={imp && imp.status !== "ready_to_confirm" ? "Workbook rows" : "Preview import"}
+          subtitle="Check the totals against your workbook. It stores only monthly totals, so each entry is dated mid-month."
+        />
 
-        <p className="muted">Status: {imp.status}</p>
-        <p className="muted">Preview rows show the month and order preserved from the legacy workbook. Exact transaction dates were not available in the source file.</p>
-
-        {imp.rows && imp.rows.length > 0 && (
-          <div className="mt-4 overflow-x-auto rounded-lg border border-outline bg-surface shadow-sm">
-            <table className="dataTable">
-              <thead>
-                <tr className="text-on-surface-soft">
-                  <th className="font-semibold">File</th>
-                  <th className="font-semibold">Month</th>
-                  <th className="font-semibold">Label</th>
-                  <th className="font-semibold">Type</th>
-                  <th className="font-semibold">Approx. date</th>
-                  <th className="font-semibold">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {imp.rows.map((row) => (
-                  <tr key={row.id}>
-                    <td data-label="File" className="text-on-surface-soft">{row.rawData.fileName ?? "-"}</td>
-                    <td data-label="Month" className="text-on-surface-soft">{row.rawData.sheetName ?? "-"}</td>
-                    <td data-label="Label" className="font-semibold text-on-surface">{row.rawData.label ?? "-"}</td>
-                    <td data-label="Type" className="text-on-surface-soft">
-                      {row.mapped?.entryKind === "income_earned" ? "Income" : "Expense"}
-                    </td>
-                    <td data-label="Approx. date" className="text-on-surface-soft">{row.rawData.approximateDate ?? row.mapped?.transactionDate ?? "-"}</td>
-                    <td data-label="Amount" className="text-on-surface-soft">
-                      {typeof row.rawData.amountDisplay === "number" ? row.rawData.amountDisplay.toFixed(2) : "-"}
-                    </td>
-                  </tr>
+        {loading ? (
+          <LoadingSkeleton />
+        ) : notFound ? (
+          <EmptyState title="Import not found" description="It may belong to another sign-in." action={back} />
+        ) : error || !imp ? (
+          <AsyncErrorState title="We could not load this preview" description={error ?? "Nothing came back."} onRetry={retry} />
+        ) : (
+          <>
+            <div className="card resourceBody">
+              <p className="sectionKicker">{importStatusLabel(imp.status)}</p>
+              <p className="font-semibold">
+                {rows.length} {rows.length === 1 ? "row" : "rows"} in {imp.fileName || "this workbook"}
+              </p>
+              <ul className="mt-2 grid gap-1">
+                {importTotals(rows).map((total) => (
+                  <li key={`${total.label} ${total.currency}`} className="flex justify-between gap-4">
+                    <span>
+                      {total.label} ({total.count})
+                    </span>
+                    <Money amountMinor={total.amountMinor} currency={total.currency} />
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </ul>
+            </div>
+
+            {confirmError ? (
+              <p className="text-negative" role="alert">
+                {confirmError}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-4">
+              {imp.status === "ready_to_confirm" && rows.length > 0 ? (
+                <Button onClick={confirm} disabled={confirming}>
+                  {confirming ? "Importing..." : rows.length === 1 ? "Import 1 row" : `Import all ${rows.length} rows`}
+                </Button>
+              ) : null}
+              {back}
+            </div>
+
+            {rows.length > 0 ? (
+              <div className="overflow-x-auto rounded-lg border border-outline bg-surface shadow-sm">
+                <table className="dataTable">
+                  <thead>
+                    <tr className="text-on-surface-soft">
+                      <th className="font-semibold">Label</th>
+                      <th className="font-semibold">Type</th>
+                      <th className="font-semibold">Approx. date</th>
+                      <th className="numeric font-semibold">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map(({ id, rawData, mapped }) => (
+                      <tr key={id}>
+                        <td data-label="Label" className="font-semibold text-on-surface">{rawData.label ?? "-"}</td>
+                        <td data-label="Type" className="text-on-surface-soft">{importKindLabel(mapped?.entryKind)}</td>
+                        <td data-label="Approx. date" className="text-on-surface-soft">
+                          {rawData.approximateDate ?? mapped?.transactionDate ?? "-"}
+                        </td>
+                        <td data-label="Amount" className="numeric text-on-surface-soft">
+                          {mapped?.currency && mapped.amount !== undefined ? (
+                            <Money amountMinor={mapped.amount} currency={mapped.currency} />
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </>
         )}
-
-        {error && <p className="muted mt-4">{error}</p>}
-
-        <div className="mt-8 flex gap-4">
-          {imp.status === "ready_to_confirm" && (
-            <button
-              className="btn btn-primary"
-              onClick={handleConfirm}
-              disabled={confirming}
-            >
-              {confirming ? "Confirming..." : "Confirm Import"}
-            </button>
-          )}
-          <Link href="/import" className="btn btn-ghost">
-            Back
-          </Link>
-        </div>
       </section>
     </PageShell>
   );
