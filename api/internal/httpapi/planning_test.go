@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"time"
 
 	"github.com/dalitsokasonde/expense-tracker/api/internal/auth"
+	"github.com/dalitsokasonde/expense-tracker/api/internal/config"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
+	"github.com/jackc/pgx/v5"
 )
 
 type fields = map[string]any
@@ -62,7 +65,7 @@ func TestPlanningBelongsToOnePerson(t *testing.T) {
 		{"POST", "/v1/tasks/" + task + "/move", fields{"status": "done"}, 404},
 		{"DELETE", "/v1/tasks/" + task, nil, 404},
 		{"GET", "/v1/notes/" + note, nil, 404},
-		{"PATCH", "/v1/notes/" + note, fields{"title": "Mine"}, 404},
+		{"PATCH", "/v1/notes/" + note, fields{"title": "Mine", "version": 1}, 404},
 		{"DELETE", "/v1/notes/" + note, nil, 404},
 		{"POST", "/v1/tasks", fields{"title": "Into theirs", "projectId": project}, 400},
 		{"POST", "/v1/tasks", fields{"title": "Under theirs", "parentId": task}, 400},
@@ -123,22 +126,21 @@ func TestASubtaskFollowsItsTask(t *testing.T) {
 			t.Errorf("%s: %d %s", name, response.Code, response.Body)
 		}
 	}
-	answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+task, "", fields{"projectId": work}), 200)
+	if changed := answer[store.TaskDetail](l, l.send("PATCH", "/v1/tasks/"+task, "", fields{"projectId": work}), 200); len(changed.Subtasks) != 2 {
+		t.Errorf("a change answered without the steps: %+v", changed)
+	}
 	moved := answer[store.Task](l, l.send("GET", "/v1/tasks/"+step, "", nil), 200)
 	if moved.ProjectName == nil || *moved.ProjectName != "Work" || moved.ParentTitle == nil || *moved.ParentTitle != "Roof" {
 		t.Errorf("the step did not follow its task: %+v", moved)
 	}
-	whole := answer[struct {
-		store.Task
-		Steps []store.Task `json:"subtasks"`
-	}](l, l.send("GET", "/v1/tasks/"+task, "", nil), 200)
-	if whole.Subtasks != 2 || whole.SubtasksDone != 1 || len(whole.Steps) != 2 {
+	whole := answer[store.TaskDetail](l, l.send("GET", "/v1/tasks/"+task, "", nil), 200)
+	if whole.SubtaskCount != 2 || whole.DoneSubtaskCount != 1 || len(whole.Subtasks) != 2 {
 		t.Errorf("steps = %+v", whole)
 	}
 	if titles := l.taskTitles(""); titles != "Roof" {
 		t.Errorf("steps are listed as tasks: %s", titles)
 	}
-	if project := answer[store.Project](l, l.send("GET", "/v1/projects/"+work, "", nil), 200); project.OpenTasks != 1 || project.DoneTasks != 0 {
+	if project := answer[store.Project](l, l.send("GET", "/v1/projects/"+work, "", nil), 200); project.OpenTaskCount != 1 || project.DoneTaskCount != 0 {
 		t.Errorf("steps are counted as tasks: %+v", project)
 	}
 	if response := l.send("DELETE", "/v1/tasks/"+task, "", nil); response.Code != 204 {
@@ -171,38 +173,49 @@ func TestDeletingAProjectKeepsWhatWasInIt(t *testing.T) {
 func TestAPlanSentAgainIsSavedOnce(t *testing.T) {
 	l := newLedger(t)
 	many := int(l.db.Config().MaxConns) * 3
-	for kind, body := range map[string]fields{"projects": {"name": " House "}, "tasks": {"title": " Roof "}, "notes": {"title": " Quotes "}} {
-		// The same key for each: a note is not the task that had its words.
-		key := "key-" + kind
-		ids := make(chan string, many)
+	for kind, field := range map[string]string{"projects": "name", "tasks": "title", "notes": "title"} {
+		key, body := "key-"+kind, fields{field: " House "}
+		answers := make(chan string, many)
 		for range many {
 			go func() {
 				var saved struct{ ID string }
 				response := l.send("POST", "/v1/"+kind, key, body)
 				_ = json.Unmarshal(response.Body.Bytes(), &saved)
-				ids <- fmt.Sprint(response.Code, " ", saved.ID)
+				answers <- fmt.Sprint(response.Code, " ", saved.ID)
 			}()
 		}
 		different := map[string]bool{}
 		for range many {
 			select {
-			case id := <-ids:
-				different[id] = true
+			case got := <-answers:
+				different[got] = true
 			case <-time.After(10 * time.Second):
 				t.Fatal("repeats are waiting for one another")
 			}
 		}
 		if len(different) != 1 {
-			t.Errorf("%s: saved as %v", kind, different)
+			t.Fatalf("%s: saved as %v", kind, different)
 		}
-		for id := range different {
-			if !strings.HasPrefix(id, "201 ") || len(id) < 20 {
-				t.Errorf("%s: %s", kind, id)
+		var id string
+		for got := range different {
+			if id = strings.TrimPrefix(got, "201 "); len(id) != 36 {
+				t.Fatalf("%s: %s", kind, got)
 			}
 		}
-		if response := l.send("POST", "/v1/"+kind, key, fields{map[string]string{"projects": "name"}[kind] + map[string]string{"tasks": "title", "notes": "title"}[kind]: "Another"}); response.Code != http.StatusConflict {
+		if response := l.send("POST", "/v1/"+kind, key, fields{field: "Another"}); response.Code != http.StatusConflict {
 			t.Errorf("%s: a different one under the same key = %d", kind, response.Code)
 		}
+		// Deleted, it is neither brought back nor described.
+		if response := l.send("DELETE", "/v1/"+kind+"/"+id, "", nil); response.Code != 204 {
+			t.Fatal(response.Code)
+		}
+		if response := l.send("POST", "/v1/"+kind, key, body); response.Code != http.StatusNotFound {
+			t.Errorf("%s: repeated after deleting it = %d %s", kind, response.Code, response.Body)
+		}
+	}
+	var kept int
+	if err := l.db.QueryRow(context.Background(), `select count(*) from idempotency_keys where user_id = $1 and response_json::text like '%House%'`, l.userID).Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("%d deleted things can still be read from their keys (%v)", kept, err)
 	}
 	l.id(l.send("POST", "/v1/tasks", "shared", fields{"title": "Same"}), 201)
 	if response := l.send("POST", "/v1/notes", "shared", fields{"title": "Same"}); response.Code != http.StatusConflict {
@@ -217,7 +230,8 @@ func TestTheBoardKeepsTheOrderItWasGiven(t *testing.T) {
 	for _, title := range []string{"a", "b", "c", "d"} {
 		ids[title] = l.plan("tasks", fields{"title": title, "projectId": project})
 	}
-	l.plan("tasks", fields{"title": "elsewhere"})
+	other := l.plan("projects", fields{"name": "Work"})
+	elsewhere := l.plan("tasks", fields{"title": "elsewhere", "projectId": other})
 	move := func(title, status, before string) store.Task {
 		t.Helper()
 		return answer[store.Task](l, l.send("POST", "/v1/tasks/"+ids[title]+"/move", "", fields{"status": status, "beforeId": before}), 200)
@@ -246,6 +260,10 @@ func TestTheBoardKeepsTheOrderItWasGiven(t *testing.T) {
 	}
 	move("c", "done", ids["b"])
 	check("done", "c b")
+	finished := answer[store.Task](l, l.send("GET", "/v1/tasks/"+ids["b"], "", nil), 200)
+	if again := move("b", "done", ""); !again.CompletedAt.Equal(*finished.CompletedAt) {
+		t.Error("dropped where it was, it was finished again")
+	}
 	if back := move("b", "todo", ""); back.CompletedAt != nil {
 		t.Error("reopened but still finished")
 	}
@@ -255,9 +273,41 @@ func TestTheBoardKeepsTheOrderItWasGiven(t *testing.T) {
 	answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+ids["d"], "", fields{"status": "todo"}), 200)
 	check("todo", "a b d")
 
+	// Even one that was first where it came from.
+	answer[store.Task](l, l.send("POST", "/v1/tasks/"+elsewhere+"/move", "", fields{"status": "todo", "beforeId": ids["a"]}), 200)
+	answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+elsewhere, "", fields{"projectId": project}), 200)
+	check("todo", "a b d elsewhere")
+	// Saved without changing either, it stays put.
+	answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+ids["a"], "", fields{"projectId": project, "status": "todo"}), 200)
+	check("todo", "a b d elsewhere")
+
 	step := l.plan("tasks", fields{"title": "step", "parentId": ids["a"]})
 	if response := l.send("POST", "/v1/tasks/"+step+"/move", "", fields{"status": "done"}); response.Code != 400 {
 		t.Errorf("a step was put on the board: %d", response.Code)
+	}
+}
+
+func TestATaskJoinsTheEndOfTheColumnItsStatusPutsItIn(t *testing.T) {
+	l := newLedger(t)
+	first := l.plan("tasks", fields{"title": "first"})
+	for _, title := range []string{"a", "b"} {
+		l.plan("tasks", fields{"title": title, "status": "doing"})
+	}
+	answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+first, "", fields{"status": "doing"}), 200)
+	if got := l.taskTitles("status=doing"); got != "a b first" {
+		t.Errorf("doing = %q", got)
+	}
+}
+
+func TestEachProjectHasItsOwnOrder(t *testing.T) {
+	l := newLedger(t)
+	other, project := l.plan("projects", fields{"name": "Other"}), l.plan("projects", fields{"name": "House"})
+	theirs := l.plan("tasks", fields{"title": "theirs", "projectId": other})
+	l.plan("tasks", fields{"title": "a", "projectId": project})
+	b := l.plan("tasks", fields{"title": "b", "projectId": project})
+	answer[store.Task](l, l.send("POST", "/v1/tasks/"+b+"/move", "", fields{"status": "todo", "beforeId": theirs}), 200)
+	if got := l.taskTitles("projectId=" + project); got != "a b" {
+		t.Errorf("placed before a task in another project: %q", got)
 	}
 }
 
@@ -308,6 +358,13 @@ func TestOnlyWhatIsSentChanges(t *testing.T) {
 	if got.Title != "New roof" || got.Details != "" || got.ProjectID != nil || got.DueDate != nil || got.FocusDate != nil {
 		t.Errorf("not cleared: %+v", got)
 	}
+	for _, nothing := range []any{nil, ""} {
+		answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+task, "", fields{"projectId": project, "dueDate": "2027-01-10", "focusDate": "2027-01-02"}), 200)
+		got = answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+task, "", fields{"projectId": nothing, "dueDate": nothing, "focusDate": nothing}), 200)
+		if got.ProjectID != nil || got.DueDate != nil || got.FocusDate != nil {
+			t.Errorf("%#v did not clear them: %+v", nothing, got)
+		}
+	}
 	changed := answer[store.Project](l, l.send("PATCH", "/v1/projects/"+project, "", fields{"status": "done"}), 200)
 	if changed.Name != "House" || changed.Area != "work" || changed.Description != "Two rooms" || *changed.DueDate != "2027-03-01" || changed.Status != "done" {
 		t.Errorf("%+v", changed)
@@ -315,7 +372,7 @@ func TestOnlyWhatIsSentChanges(t *testing.T) {
 	// Finishing it twice does not move the time it was finished.
 	first := answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+task, "", fields{"status": "done"}), 200)
 	again := answer[store.Task](l, l.send("PATCH", "/v1/tasks/"+task, "", fields{"status": "done", "title": "Roof"}), 200)
-	if first.CompletedAt == nil || again.CompletedAt == nil || *first.CompletedAt != *again.CompletedAt {
+	if first.CompletedAt == nil || again.CompletedAt == nil || !first.CompletedAt.Equal(*again.CompletedAt) {
 		t.Errorf("finished at %v, then %v", first.CompletedAt, again.CompletedAt)
 	}
 }
@@ -327,16 +384,19 @@ func TestANoteEditedElsewhereIsNotOverwritten(t *testing.T) {
 	opened := answer[store.Note](l, l.send("GET", path, "", nil), 200)
 	// Pinned from the list meanwhile, which is not an edit.
 	answer[store.Note](l, l.send("PATCH", path, "", fields{"pinned": true}), 200)
-	phone := answer[store.Note](l, l.send("PATCH", path, "", fields{"body": "K190", "seenUpdatedAt": opened.UpdatedAt}), 200)
-	if response := l.send("PATCH", path, "", fields{"body": "K170", "seenUpdatedAt": opened.UpdatedAt}); response.Code != http.StatusConflict {
+	phone := answer[store.Note](l, l.send("PATCH", path, "", fields{"body": "K190", "version": opened.Version}), 200)
+	if response := l.send("PATCH", path, "", fields{"body": "K170", "version": opened.Version}); response.Code != http.StatusConflict {
 		t.Errorf("the older copy replaced it: %d", response.Code)
 	}
-	saved := answer[store.Note](l, l.send("PATCH", path, "", fields{"body": "K170", "seenUpdatedAt": phone.UpdatedAt}), 200)
+	saved := answer[store.Note](l, l.send("PATCH", path, "", fields{"body": "K170", "version": phone.Version}), 200)
 	if saved.Body != "K170" || !saved.Pinned {
 		t.Errorf("%+v", saved)
 	}
-	if response := l.send("PATCH", path, "", fields{"title": "", "body": " \n"}); response.Code != 400 {
+	if response := l.send("PATCH", path, "", fields{"title": "", "body": " \n", "version": saved.Version}); response.Code != 400 {
 		t.Errorf("emptied: %d", response.Code)
+	}
+	if response := l.send("PATCH", path, "", fields{"body": "K1"}); response.Code != 400 {
+		t.Errorf("changed without saying from which version: %d", response.Code)
 	}
 }
 
@@ -345,17 +405,20 @@ func TestNotesAreListedShortAndFoundWhole(t *testing.T) {
 	l.plan("notes", fields{"title": "Long", "body": strings.Repeat("é", 400) + " Mansa 100%_"})
 	l.plan("notes", fields{"title": "Kept", "body": "short", "pinned": true})
 	l.plan("notes", fields{"title": "Newest", "body": "short"})
-	list := func(query string) (titles string, notes []store.Note) {
+	list := func(query string) (titles string, notes []store.NoteSummary) {
 		t.Helper()
-		notes = answer[struct{ Notes []store.Note }](l, l.send("GET", "/v1/notes?"+query, "", nil), 200).Notes
+		notes = answer[struct{ Notes []store.NoteSummary }](l, l.send("GET", "/v1/notes?"+query, "", nil), 200).Notes
 		for _, note := range notes {
 			titles += note.Title + " "
 		}
 		return titles, notes
 	}
 	titles, notes := list("")
-	if titles != "Kept Newest Long " || notes[0].Shortened || !notes[2].Shortened || notes[2].Body != strings.Repeat("é", 280) {
+	if titles != "Kept Newest Long " || notes[0].Shortened || !notes[2].Shortened || notes[2].Preview != strings.Repeat("é", 280) {
 		t.Errorf("%s %+v", titles, notes)
+	}
+	if raw := l.send("GET", "/v1/notes", "", nil).Body.String(); strings.Contains(raw, `"body"`) || strings.Contains(raw, `"version"`) {
+		t.Error("a list row could be saved back over the whole note")
 	}
 	for query, want := range map[string]string{"mansa": "Long ", "100%_": "Long ", "%": "Long ", "KEPT": "Kept ", "nothing": ""} {
 		if got, _ := list("q=" + url.QueryEscape(query)); got != want {
@@ -414,6 +477,12 @@ func TestPlansThatCannotBeSavedSayWhy(t *testing.T) {
 		"zero byte":         {"POST", "/v1/notes", fields{"body": "a\x00b"}, 400},
 		"no such day":       {"POST", "/v1/tasks", fields{"title": "x", "dueDate": "2026-02-30"}, 400},
 		"no such status":    {"PATCH", "/v1/tasks/" + task, fields{"status": "maybe"}, 400},
+		"year nought":       {"POST", "/v1/tasks", fields{"title": "x", "dueDate": "0000-01-01"}, 400},
+		"nothing to see":    {"POST", "/v1/tasks", fields{"title": "\u200b\u2060"}, 400},
+		"nowhere to go":     {"PATCH", "/v1/tasks/" + task, fields{"projectId": "house"}, 400},
+		"bad search":        {"GET", "/v1/notes?q=%ff", nil, 400},
+		"bad project":       {"GET", "/v1/notes?projectId=%ff", nil, 400},
+		"bad offset":        {"GET", "/v1/tasks?offset=-1", nil, 400},
 		"no such area":      {"POST", "/v1/projects", fields{"name": "x", "area": "secret"}, 400},
 		"not a project":     {"POST", "/v1/tasks", fields{"title": "x", "projectId": "house"}, 400},
 		"another parent":    {"PATCH", "/v1/tasks/" + task, fields{"parentId": task}, 400},
@@ -422,17 +491,98 @@ func TestPlansThatCannotBeSavedSayWhy(t *testing.T) {
 		"zero byte id":      {"GET", "/v1/notes/%00", nil, 404},
 		"no such filter":    {"GET", "/v1/tasks?status=maybe", nil, 400},
 		"no such limit":     {"GET", "/v1/tasks?limit=0", nil, 400},
-		"filter by nothing": {"GET", "/v1/tasks?projectId=nonsense", nil, 200},
+		"filter by nothing": {"GET", "/v1/tasks?projectId=nonsense", nil, 400},
 	} {
 		if response := l.send(request.method, request.path, "", request.body); response.Code != request.want {
 			t.Errorf("%s = %d, want %d: %s", name, response.Code, request.want, response.Body)
 		}
 	}
-	l.plan("tasks", fields{"title": "Second"})
-	if page := answer[struct {
-		Tasks   []store.Task
-		HasMore bool
-	}](l, l.send("GET", "/v1/tasks?limit=1", "", nil), 200); len(page.Tasks) != 1 || !page.HasMore {
-		t.Errorf("%+v", page)
+	if response := l.send("POST", "/v1/tasks", "\xff", fields{"title": "x"}); response.Code != 400 {
+		t.Errorf("a key that is not text = %d", response.Code)
+	}
+}
+
+func TestListsCanBeReadToTheEnd(t *testing.T) {
+	l := newLedger(t)
+	for i := range 5 {
+		l.plan("tasks", fields{"title": fmt.Sprint(i)})
+		l.plan("notes", fields{"title": fmt.Sprint(i)})
+	}
+	for _, kind := range []string{"tasks", "notes"} {
+		seen := map[string]bool{}
+		for offset, more := 0, true; more; offset += 2 {
+			page := answer[map[string]any](l, l.send("GET", fmt.Sprintf("/v1/%s?limit=2&offset=%d", kind, offset), "", nil), 200)
+			for _, item := range page[kind].([]any) {
+				seen[item.(map[string]any)["title"].(string)] = true
+			}
+			if more = page["hasMore"].(bool); more != (offset < 4) {
+				t.Fatalf("%s: more after %d = %v", kind, offset, more)
+			}
+		}
+		if len(seen) != 5 {
+			t.Errorf("%s: saw %v", kind, seen)
+		}
+	}
+}
+
+// What went wrong inside is for the log, never for the screen.
+func TestAFailureInsideIsNotDescribed(t *testing.T) {
+	response := httptest.NewRecorder()
+	writePlanningError(response, httptest.NewRequest("GET", "/", nil), errors.New(`relation "tasks" does not exist`))
+	if response.Code != 500 || strings.Contains(response.Body.String(), "tasks") {
+		t.Errorf("%d %s", response.Code, response.Body)
+	}
+}
+
+// In Lusaka the day changes two hours before it does in UTC.
+func TestTodayIsTheDayInLusaka(t *testing.T) {
+	l := newLedger(t)
+	server := NewServer(config.Config{JWTSecret: "test-only", MaxBodyBytes: 1 << 20}, l.db)
+	server.now = func() time.Time { return time.Date(2026, 12, 29, 22, 30, 0, 0, time.UTC) }
+	l.handler = server.Handler()
+	if today := answer[store.Today](l, l.send("GET", "/v1/today", "", nil), 200); today.Date != "2026-12-30" {
+		t.Errorf("half past midnight on the 30th is still %s", today.Date)
+	}
+}
+
+func TestTodayKeepsWhatWasChosenHoweverMuchIsOverdue(t *testing.T) {
+	l := newLedger(t)
+	l.plan("tasks", fields{"title": "chosen", "focusDate": dashboardAsOf(time.Now()).Format(time.DateOnly)})
+	if _, err := l.db.Exec(context.Background(), `insert into tasks (user_id, title, due_date) select $1, 'old', '2020-01-01' from generate_series(1, 500)`, l.userID); err != nil {
+		t.Fatal(err)
+	}
+	today := answer[store.Today](l, l.send("GET", "/v1/today", "", nil), 200)
+	if len(today.Focus) != 1 || len(today.Overdue) != 499 || !today.HasMoreTasks {
+		t.Errorf("%d chosen, %d overdue, more = %v", len(today.Focus), len(today.Overdue), today.HasMoreTasks)
+	}
+}
+
+// Both change every task in the project, in orders of their own.
+func TestDeletingAProjectWhileItsTasksMove(t *testing.T) {
+	l := newLedger(t)
+	for range 6 {
+		project := l.plan("projects", fields{"name": "Big"})
+		rows, err := l.db.Query(context.Background(), `
+			insert into tasks (user_id, project_id, title, position) select $1, $2, 'x', 1000 - n from generate_series(1, 400) n returning id::text
+		`, l.userID, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes := make(chan int, 5)
+		for i := range 4 {
+			go func() {
+				codes <- l.send("POST", "/v1/tasks/"+ids[i]+"/move", "", fields{"status": "todo", "beforeId": ids[200+i]}).Code - 200
+			}()
+		}
+		go func() { codes <- l.send("DELETE", "/v1/projects/"+project, "", nil).Code - 204 }()
+		for range 5 {
+			if off := <-codes; off != 0 {
+				t.Errorf("one of them failed, by %d", off)
+			}
+		}
 	}
 }

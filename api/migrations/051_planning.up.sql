@@ -48,6 +48,7 @@ create table if not exists notes (
   title text not null default '',
   body text not null default '',
   pinned boolean not null default false,
+  version integer not null default 1,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint notes_project_fkey foreign key (project_id, user_id) references projects (id, user_id) on delete set null (project_id),

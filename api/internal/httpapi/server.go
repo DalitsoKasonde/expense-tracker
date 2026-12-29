@@ -46,13 +46,15 @@ type Server struct {
 	admin            *store.AdminStore
 	feedback         *store.FeedbackStore
 	planning         *store.PlanningStore
-	authTokens       *store.AuthTokenStore
-	loginPins        *store.LoginPINStore
-	invitations      *store.InvitationStore
-	emailDeliveries  *store.EmailDeliveryStore
-	mailer           *mailer
-	googleVerifier   *googleIdentityVerifier
-	marketStocks     marketStockDirectoryCache
+	// The clock, so a test can choose the day.
+	now             func() time.Time
+	authTokens      *store.AuthTokenStore
+	loginPins       *store.LoginPINStore
+	invitations     *store.InvitationStore
+	emailDeliveries *store.EmailDeliveryStore
+	mailer          *mailer
+	googleVerifier  *googleIdentityVerifier
+	marketStocks    marketStockDirectoryCache
 }
 
 // New builds the server and its HTTP handler. Prefer NewServer when the caller
@@ -89,6 +91,7 @@ func NewServer(cfg config.Config, db *pgxpool.Pool) *Server {
 		admin:            store.NewAdminStore(db),
 		feedback:         store.NewFeedbackStore(db),
 		planning:         store.NewPlanningStore(db),
+		now:              time.Now,
 		authTokens:       store.NewAuthTokenStore(db),
 		loginPins:        store.NewLoginPINStore(db),
 		invitations:      store.NewInvitationStore(db),
