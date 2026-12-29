@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Net worth in Reports no longer changes for past months when you buy, sell or close an account later
+- After you sell shares, the ones you sold no longer count towards what you own. An older valuation used to go on counting all of them, on top of the money from the sale
+- Shares bought since your last valuation are added at what they cost, instead of not counting until the next valuation
+- Reports includes your bonds in net worth, so it now agrees with Home
 - An account whose entries have all been deleted can be removed; it used to fail with an error
 - An entry can no longer be moved out of an account you have closed, or saved into one that is being closed at that moment
 - Home shows free cash flow and alerts in your own default currency. They were always worked out from kwacha, whatever currency they were labelled with

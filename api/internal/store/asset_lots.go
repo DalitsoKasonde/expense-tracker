@@ -189,20 +189,15 @@ func (s *AssetLotStore) GetAssetHolding(ctx context.Context, userID, assetID str
 		holding.AverageCostBasis = int64(math.Round(float64(holding.TotalCost) / holding.Quantity))
 	}
 
-	if err := s.db.QueryRow(ctx, `
-		select coalesce(
-			(
-				select current_value_minor
-				from asset_valuations
-				where asset_id = $1
-				order by valuation_date desc, created_at desc
-				limit 1
-			),
-			$2
-		)::bigint
-	`, assetID, holding.TotalCost).Scan(&holding.CurrentValueMinor); err != nil {
+	var currency string
+	if err := s.db.QueryRow(ctx, `select currency from assets where id = $1 and user_id = $2`, assetID, userID).Scan(&currency); err != nil {
+		return holding, normalizeWriteError(err)
+	}
+	histories, err := LoadHoldingHistories(ctx, s.db, userID, currency, assetID)
+	if err != nil {
 		return holding, err
 	}
+	holding.CurrentValueMinor = histories[assetID].ValueOn("9999-12-31")
 
 	holding.UnrealizedPnL = holding.CurrentValueMinor - holding.TotalCost
 	lots, err := s.ListByAsset(ctx, userID, assetID)
