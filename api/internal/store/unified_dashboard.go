@@ -220,6 +220,10 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 		return UnifiedDashboard{}, err
 	}
 
+	histories, err := LoadHoldingHistories(ctx, s.db, userID, currency, "")
+	if err != nil {
+		return UnifiedDashboard{}, err
+	}
 	assetRows, err := s.db.Query(ctx, `
 		select
 			a.id,
@@ -231,14 +235,6 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 				when a.asset_class = 'bond' then coalesce(bp.principal_minor, 0)
 				else coalesce(lots.total_cost_minor, 0)
 			end as invested_amount_minor,
-			coalesce(
-				latest.current_value_minor,
-				case
-					when a.asset_class = 'bond' and coalesce(redemption.is_redeemed, false) then 0
-					when a.asset_class = 'bond' then coalesce(bp.principal_minor, 0)
-					else coalesce(lots.total_cost_minor, 0)
-				end
-			) as current_value_minor,
 			case
 				when a.asset_class = 'bond' then bp.asset_id is not null
 				else coalesce(lots.lot_count, 0) > 0
@@ -254,26 +250,10 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 			  and asset_id = a.id
 			  and remaining_quantity > 0
 		) lots on true
-		left join lateral (
-			select current_value_minor
-			from asset_valuations
-			where asset_id = a.id and currency = $2
-			  and valuation_date <= $3
-			order by valuation_date desc, created_at desc
-			limit 1
-		) latest on true
-		left join lateral (
-			select true as is_redeemed
-			from bond_cashflows
-			where asset_id = a.id
-			  and event_type = 'principal_redemption'
-			  and status = 'posted'
-			limit 1
-		) redemption on true
 		where a.user_id = $1
 		  and a.currency = $2
 		order by a.name asc
-	`, userID, currency, asOf.Format(dateLayout))
+	`, userID, currency)
 	if err != nil {
 		return UnifiedDashboard{}, err
 	}
@@ -288,12 +268,16 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 			&item.AssetClass,
 			&item.Currency,
 			&item.InvestedAmountMinor,
-			&item.CurrentValueMinor,
 			&item.HasPosition,
 		); err != nil {
 			return UnifiedDashboard{}, err
 		}
 
+		history := histories[item.AssetID]
+		item.CurrentValueMinor = history.ValueOn(dashboard.AsOfDate)
+		// Of the same day as the value, or something dated ahead reads as a loss.
+		item.InvestedAmountMinor = history.CostOn(dashboard.AsOfDate)
+		item.HasPosition = item.HasPosition || item.InvestedAmountMinor > 0
 		dashboard.Assets = append(dashboard.Assets, item)
 		dashboard.InvestmentValue += item.CurrentValueMinor
 	}
