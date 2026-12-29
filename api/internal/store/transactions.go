@@ -287,15 +287,21 @@ func entryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction, lockFee st
 	if entry.OriginEventID == nil || entry.OriginEventType == nil || *entry.OriginEventType != "transaction_with_fee" {
 		return accountIDs, nil
 	}
-	// A fee can have been moved to another account by itself.
+	// A fee can have been moved to another account by itself. One with no account
+	// is read too: it may be about to be given one, and is then waited for.
 	rows, err := tx.Query(ctx, `
-		select fee.account_id::text from transactions fee
-		where fee.account_id is not null and `+LinkedFeePredicate+lockFee, entry.UserID, *entry.OriginEventID, entry.ID)
+		select coalesce(fee.account_id::text, '') from transactions fee
+		where `+LinkedFeePredicate+lockFee, entry.UserID, *entry.OriginEventID, entry.ID)
 	if err != nil {
 		return nil, err
 	}
 	fees, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	return append(accountIDs, fees...), err
+	for _, id := range fees {
+		if id != "" {
+			accountIDs = append(accountIDs, id)
+		}
+	}
+	return accountIDs, err
 }
 
 // CheckEntryNotMoved is called once an entry's accounts are locked, to make sure
