@@ -28,6 +28,8 @@ type SavingsGroup struct {
 	// every group is in the reporting currency and would sum across currencies.
 	Currency  string `json:"currency"`
 	CreatedAt string `json:"createdAt"`
+	// The goal it helps to pay for. Only in a list.
+	GoalID *string `json:"goalId,omitempty"`
 }
 
 type CreateSavingsGroupInput struct {
@@ -76,7 +78,7 @@ func NewSavingsGroupStore(db *pgxpool.Pool) *SavingsGroupStore {
 func (s *SavingsGroupStore) ListByUser(ctx context.Context, userID string) ([]SavingsGroup, error) {
 	rows, err := s.db.Query(ctx, `
 		select id, user_id, account_id, name, is_shareout_group, cycle_start::text,
-		       cycle_length_months, status, target_minor, created_at::text
+		       cycle_length_months, status, target_minor, created_at::text, goal_id::text
 		from savings_groups
 		where user_id = $1
 		order by status asc, name asc
@@ -100,6 +102,7 @@ func (s *SavingsGroupStore) ListByUser(ctx context.Context, userID string) ([]Sa
 			&group.Status,
 			&group.TargetMinor,
 			&group.CreatedAt,
+			&group.GoalID,
 		); err != nil {
 			return nil, err
 		}
@@ -112,6 +115,23 @@ func (s *SavingsGroupStore) ListByUser(ctx context.Context, userID string) ([]Sa
 }
 
 func (s *SavingsGroupStore) Create(ctx context.Context, userID string, input CreateSavingsGroupInput) (SavingsGroup, error) {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return SavingsGroup{}, err
+	}
+	defer tx.Rollback(ctx)
+	group, err := createSavingsGroup(ctx, tx, userID, input)
+	if err != nil {
+		return SavingsGroup{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return SavingsGroup{}, err
+	}
+	return group, s.decorate(ctx, &group)
+}
+
+// createSavingsGroup makes the group and the account its money is kept in.
+func createSavingsGroup(ctx context.Context, tx pgx.Tx, userID string, input CreateSavingsGroupInput) (SavingsGroup, error) {
 	if input.Name == "" {
 		return SavingsGroup{}, errors.New("name is required")
 	}
@@ -125,12 +145,6 @@ func (s *SavingsGroupStore) Create(ctx context.Context, userID string, input Cre
 		return SavingsGroup{}, errors.New("opening contribution cannot be negative")
 	}
 
-	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return SavingsGroup{}, err
-	}
-	defer tx.Rollback(ctx)
-
 	var accountID string
 	if err := tx.QueryRow(ctx, `
 		insert into accounts (user_id, name, account_type, account_class, currency)
@@ -142,7 +156,7 @@ func (s *SavingsGroupStore) Create(ctx context.Context, userID string, input Cre
 
 	cycleStart := input.CycleStart
 	var group SavingsGroup
-	err = tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		insert into savings_groups (
 			user_id, account_id, name, is_shareout_group, cycle_start, cycle_length_months, target_minor
 		)
@@ -179,12 +193,6 @@ func (s *SavingsGroupStore) Create(ctx context.Context, userID string, input Cre
 		}); err != nil {
 			return SavingsGroup{}, err
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return SavingsGroup{}, err
-	}
-	if err := s.decorate(ctx, &group); err != nil {
-		return SavingsGroup{}, err
 	}
 	return group, nil
 }
@@ -548,9 +556,17 @@ func (s *SavingsGroupStore) decorate(ctx context.Context, group *SavingsGroup) e
 		return err
 	}
 	return s.db.QueryRow(ctx, `
-		select
-		a.currency,
-		(
+		select a.currency, `+accountBalance+`
+		from accounts a
+		`+accountEntries+`
+		where a.id = $1 and a.user_id = $2
+		group by a.id, a.opening_balance, a.currency
+	`, group.AccountID, group.UserID).Scan(&group.Currency, &group.CurrentBalance)
+}
+
+// accountBalance is the balance of account a over the entries that
+// accountEntries joins to it, which are only those in the account's currency.
+const accountBalance = `(
 			coalesce(a.opening_balance, 0)::bigint
 			+ coalesce(sum(
 				case
@@ -564,17 +580,13 @@ func (s *SavingsGroupStore) decorate(ctx context.Context, group *SavingsGroup) e
 					else 0
 				end
 			), 0)
-		)::bigint
-		from accounts a
-		left join transactions t
+		)::bigint`
+
+const accountEntries = `left join transactions t
 			on t.user_id = a.user_id
 			and t.deleted_at is null
 			and t.currency = a.currency
-			and (t.account_id = a.id or t.destination_account_id = a.id)
-		where a.id = $1 and a.user_id = $2
-		group by a.id, a.opening_balance, a.currency
-	`, group.AccountID, group.UserID).Scan(&group.Currency, &group.CurrentBalance)
-}
+			and (t.account_id = a.id or t.destination_account_id = a.id)`
 
 func contributedSince(ctx context.Context, db transactionRowQuerier, userID, accountID, start string) (int64, error) {
 	var contributed int64
