@@ -104,4 +104,4 @@ openssl rand -base64 32
 BACKUP_ENCRYPTION_KEY=the-generated-base64-value
 ```
 
-Production Compose mounts the encrypted backup directory at `/var/lib/expenses/backups`. The admin console can create backups and view their status, size, and SHA-256 checksum; it cannot download or inspect backup contents. A backup is only useful if its encryption key is retained separately and restore procedures are tested periodically.
+Production Compose mounts the encrypted backup directory at `/var/lib/expenses/backups`. The admin console can create backups and view their status, size, and SHA-256 checksum; it cannot download or inspect backup contents. A backup is only useful if its encryption key is retained separately and restore procedures are tested periodically. See [Restoring a backup](deploy/README.md#restoring-a-backup).

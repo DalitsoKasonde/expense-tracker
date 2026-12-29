@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Administrators: backups work with PostgreSQL 17 again, and there is now a tested way to open and restore one (see deploy/README.md)
 - Deleting an investment, or changing the amount of a loan, is refused if the money came from or went into an account you have since closed. It used to leave that account with a hidden balance
 - A savings group's share-out is recorded in the group's own currency, into an open account in that currency, and is recorded once even if you tap twice or try again from the same screen after losing the connection. If it cannot be saved, the form says why
 - Net worth in Reports no longer changes for past months when you buy, sell or close an account later

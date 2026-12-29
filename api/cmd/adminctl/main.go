@@ -9,12 +9,33 @@ import (
 	"time"
 
 	"github.com/dalitsokasonde/expense-tracker/api/internal/auth"
+	"github.com/dalitsokasonde/expense-tracker/api/internal/backup"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/config"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/database"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		decryptBackup(os.Args[1:])
+		return
+	}
+	createSystemAdmin()
+}
+
+// decryptBackup needs the key and the file but no database, so a backup can be
+// opened on another machine after the server is gone.
+func decryptBackup(args []string) {
+	if len(args) != 3 || args[0] != "decrypt-backup" {
+		log.Fatal("usage: adminctl decrypt-backup <backup.dump.enc> <new-file.dump>, with BACKUP_ENCRYPTION_KEY set")
+	}
+	if err := backup.Decrypt(args[1], args[2], os.Getenv("BACKUP_ENCRYPTION_KEY")); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("checked and decrypted to %s; it is not protected, so delete it when you are done\n", args[2])
+}
+
+func createSystemAdmin() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatal(err)
