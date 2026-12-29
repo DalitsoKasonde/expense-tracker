@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -365,6 +366,42 @@ func closeAccount(ctx context.Context, tx pgx.Tx, id, userID string) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// ClosedAccountError names the closed account whose balance a change would alter.
+type ClosedAccountError struct{ Name string }
+
+func (e ClosedAccountError) Error() string {
+	return fmt.Sprintf("this would change the balance of %s, which you have closed", e.Name)
+}
+
+// holdOpenAccounts keeps accounts from being closed until recorded entries have
+// been changed, and refuses if one already is. An account is closed at zero, so
+// changing what is recorded in it would give it a balance no screen shows. Shared,
+// so it never waits on an entry being saved, only on the account being closed.
+func holdOpenAccounts(ctx context.Context, tx pgx.Tx, userID string, ids []string) error {
+	rows, err := tx.Query(ctx, `
+		select name, archived_at is not null
+		from accounts
+		where user_id = $1 and id = any($2::uuid[])
+		order by id
+		for share
+	`, userID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var closed bool
+		if err := rows.Scan(&name, &closed); err != nil {
+			return err
+		}
+		if closed {
+			return ClosedAccountError{Name: name}
+		}
+	}
+	return rows.Err()
 }
 
 // LockEntryAccounts keeps an entry's accounts as they are until it is saved. An

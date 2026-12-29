@@ -262,6 +262,18 @@ func (s *AssetStore) Delete(ctx context.Context, id, userID string) error {
 		return ErrAssetHasActivity
 	}
 
+	var paidFrom []string
+	if err := tx.QueryRow(ctx, `
+		select coalesce(array_agg(distinct account_id::text), '{}')
+		from transactions
+		where user_id = $1 and asset_id = $2 and deleted_at is null and account_id is not null
+	`, userID, id).Scan(&paidFrom); err != nil {
+		return err
+	}
+	if err := holdOpenAccounts(ctx, tx, userID, paidFrom); err != nil {
+		return err
+	}
+
 	// Removing a mistaken investment must also reverse its purchases from cash
 	// balances. Transactions remain soft-deleted for auditability; asset lots,
 	// valuations, and projected bond records are removed by their FK cascades.
