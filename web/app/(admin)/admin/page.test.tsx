@@ -60,7 +60,7 @@ describe("AdminPage overview", () => {
   it("says so plainly when nothing is outstanding", async () => {
     respondWith({
       users: [{ ...member, isActive: true }],
-      backups: [{ id: "b1", status: "completed", requestedAt: "2026-09-10T02:00:00Z" }],
+      backups: [{ id: "b1", status: "completed", requestedAt: new Date().toISOString() }],
     });
 
     render(<AdminPage />);

@@ -37,7 +37,7 @@ type AdminAuditLog struct {
 
 type BackupJob struct {
 	ID             string  `json:"id"`
-	RequestedBy    string  `json:"requestedBy"`
+	RequestedBy    *string `json:"requestedBy"`
 	Status         string  `json:"status"`
 	FileName       *string `json:"fileName"`
 	SizeBytes      *int64  `json:"sizeBytes"`
@@ -46,6 +46,10 @@ type BackupJob struct {
 	RequestedAt    string  `json:"requestedAt"`
 	StartedAt      *string `json:"startedAt"`
 	CompletedAt    *string `json:"completedAt"`
+	// The night an automatic one was for. Nil for one made by hand.
+	ScheduledFor *string `json:"scheduledFor"`
+	// When its file was deleted to make room for newer ones.
+	RemovedAt *string `json:"removedAt"`
 }
 
 type AdminStore struct{ db *pgxpool.Pool }
@@ -143,7 +147,7 @@ func (s *AdminStore) CreateBackupJob(ctx context.Context, adminID string) (Backu
 func (s *AdminStore) ListBackupJobs(ctx context.Context) ([]BackupJob, error) {
 	rows, err := s.db.Query(ctx, `
 		select id, requested_by, status, file_name, size_bytes, checksum_sha256, error_message,
-		       requested_at::text, started_at::text, completed_at::text
+		       requested_at::text, started_at::text, completed_at::text, scheduled_for::text, removed_at::text
 		from backup_jobs order by requested_at desc limit 100
 	`)
 	if err != nil {
@@ -153,7 +157,7 @@ func (s *AdminStore) ListBackupJobs(ctx context.Context) ([]BackupJob, error) {
 	items := make([]BackupJob, 0)
 	for rows.Next() {
 		var item BackupJob
-		if err := rows.Scan(&item.ID, &item.RequestedBy, &item.Status, &item.FileName, &item.SizeBytes, &item.ChecksumSHA256, &item.ErrorMessage, &item.RequestedAt, &item.StartedAt, &item.CompletedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.RequestedBy, &item.Status, &item.FileName, &item.SizeBytes, &item.ChecksumSHA256, &item.ErrorMessage, &item.RequestedAt, &item.StartedAt, &item.CompletedAt, &item.ScheduledFor, &item.RemovedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

@@ -47,6 +47,7 @@ func main() {
 	// deployment host is small and already busy, and a ticker in a process that
 	// has to be up anyway costs nothing extra.
 	api.StartDigestScheduler(context.Background())
+	api.StartBackupScheduler(context.Background())
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,

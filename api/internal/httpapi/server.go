@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -55,6 +56,8 @@ type Server struct {
 	mailer          *mailer
 	googleVerifier  *googleIdentityVerifier
 	marketStocks    marketStockDirectoryCache
+	// One backup at a time, whoever asked for it.
+	backingUp sync.Mutex
 }
 
 // New builds the server and its HTTP handler. Prefer NewServer when the caller

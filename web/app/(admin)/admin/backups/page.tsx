@@ -3,7 +3,7 @@
 import { PageHeader, PageShell } from "@/components/ui";
 import { useApiCall } from "@/lib/client-api";
 import { useCallback, useEffect, useState } from "react";
-import { type BackupJob, formatBytes } from "@/components/admin/admin-data";
+import { type BackupJob, backupProblem, formatBytes } from "@/components/admin/admin-data";
 import { AdminStatusPill, statusTone } from "@/components/admin/status-pill";
 import { AdminDate } from "@/components/admin/admin-date";
 
@@ -45,7 +45,7 @@ export default function AdminBackupsPage() {
         <PageHeader
           eyebrow="System administration"
           title="Backups"
-          subtitle="Request an encrypted copy of the database. Backups are stored encrypted, and this console can neither download nor read one."
+          subtitle="An encrypted copy of the database is made every night, after 2 in the morning. The last 7 nights, 4 weeks and 6 months are kept. Ones you make here are never deleted. This console can neither download nor read a backup."
           actions={
             <button className="btn btn-primary" type="button" disabled={pending} onClick={() => void requestBackup()}>
               Create encrypted backup
@@ -59,7 +59,7 @@ export default function AdminBackupsPage() {
           <div className="settingsHeaderRow">
             <div>
               <strong>Backup history</strong>
-              <p className="muted">{loading ? "Loading…" : `Latest: ${backups[0]?.status ?? "none yet"}`}</p>
+              <p className="muted">{loading ? "Loading…" : backupProblem(backups) ?? "The latest backups are fine."}</p>
             </div>
           </div>
 
@@ -71,6 +71,7 @@ export default function AdminBackupsPage() {
                 <thead>
                   <tr>
                     <th>Requested</th>
+                    <th>Made</th>
                     <th>Status</th>
                     <th>Size</th>
                     <th>Reference</th>
@@ -80,8 +81,10 @@ export default function AdminBackupsPage() {
                   {backups.map((job) => (
                     <tr key={job.id}>
                       <td data-label="Requested"><AdminDate value={job.requestedAt} /></td>
+                      <td data-label="Made">{job.scheduledFor ? "Automatically" : "By hand"}</td>
                       <td data-label="Status">
                         <AdminStatusPill tone={statusTone(job.status)}>{job.status}</AdminStatusPill>
+                        {job.removedAt ? <div className="muted">Deleted since, to save space</div> : null}
                         {job.errorMessage ? <div className="text-negative">{job.errorMessage}</div> : null}
                       </td>
                       <td data-label="Size">{formatBytes(job.sizeBytes)}</td>

@@ -44,6 +44,9 @@ func Dump(ctx context.Context, databaseURL, destination string) error {
 		return errors.New("database name is missing")
 	}
 	args := []string{
+		// The server is small and shared. Photos are most of the size and cannot be
+		// made smaller, so trying harder than this only keeps it busy for longer.
+		"-Z", "1",
 		"--format=custom", "--no-owner", "--no-acl", "--file", destination, "--dbname", target.Database,
 		"--host", target.Host, "--port", strconv.Itoa(int(target.Port)), "--username", target.User,
 	}

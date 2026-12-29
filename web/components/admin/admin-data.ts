@@ -23,7 +23,24 @@ export type BackupJob = {
   errorMessage?: string | null;
   requestedAt: string;
   completedAt?: string | null;
+  /** The night an automatic one was for. Missing for one made by hand. */
+  scheduledFor?: string | null;
+  removedAt?: string | null;
 };
+
+/** Longer than a late night, shorter than a missed one. Matches backupLate on the server. */
+const BACKUP_LATE_MS = 36 * 60 * 60 * 1000;
+
+/** What is wrong with the backups, or null when a recent one finished. */
+export function backupProblem(backups: BackupJob[], now = Date.now()): string | null {
+  if (!backups.length) return "No database backup has ever been taken.";
+  const finished = backups.filter((job) => job.status === "completed").map((job) => new Date(job.completedAt ?? job.requestedAt).getTime());
+  const reason = backups[0].status === "failed" && backups[0].errorMessage ? ` The latest one failed: ${backups[0].errorMessage}.` : "";
+  if (!finished.length) return backups[0].status === "failed" ? `No database backup has ever finished.${reason}` : null;
+  const last = Math.max(...finished);
+  if (now - last > BACKUP_LATE_MS) return `No backup has finished since ${formatDate(new Date(last).toISOString())}.${reason}`;
+  return backups[0].status === "failed" ? `The most recent backup failed${backups[0].errorMessage ? `: ${backups[0].errorMessage}` : ""}.` : null;
+}
 
 export type AuditLog = {
   id: string;

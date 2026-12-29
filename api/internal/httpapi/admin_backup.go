@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -10,19 +11,49 @@ import (
 	"github.com/dalitsokasonde/expense-tracker/api/internal/backup"
 )
 
+// backupTimeout is far longer than a backup takes. One that is still going after
+// it is stuck.
+const backupTimeout = 30 * time.Minute
+
 func (s *Server) executeBackup(jobID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	s.backingUp.Lock()
+	defer s.backingUp.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), backupTimeout)
 	defer cancel()
 	if err := s.admin.StartBackup(ctx, jobID); err != nil {
 		return
 	}
+	// Not with ctx, which may have run out: that has to be recorded too.
+	fail := func(message string, cause error) {
+		// The console only says that it failed; the reason is for whoever runs the server.
+		log.Printf("backup %s: %s: %v", jobID, message, cause)
+		recording, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := s.admin.FailBackup(recording, jobID, message); err != nil {
+			log.Printf("backup %s: could not record that it failed: %v", jobID, err)
+		}
+	}
 	if err := os.MkdirAll(s.config.BackupDir, 0700); err != nil {
-		_ = s.admin.FailBackup(ctx, jobID, "could not prepare backup storage")
+		fail("could not prepare backup storage", err)
 		return
 	}
-	temporary, err := os.CreateTemp(s.config.BackupDir, ".database-*.dump")
+	databaseBytes, err := s.admin.DatabaseSize(ctx)
 	if err != nil {
-		_ = s.admin.FailBackup(ctx, jobID, "could not prepare backup file")
+		fail("database export failed", err)
+		return
+	}
+	free, err := backup.FreeSpace(s.config.BackupDir)
+	if err != nil {
+		fail("could not prepare backup storage", err)
+		return
+	}
+	if !roomForBackup(free, databaseBytes) {
+		fail("not enough free disk space", fmt.Errorf("%d bytes free, for a database of %d", free, databaseBytes))
+		return
+	}
+	temporary, err := os.CreateTemp(s.config.BackupDir, unencryptedPattern)
+	if err != nil {
+		fail("could not prepare backup file", err)
 		return
 	}
 	temporaryPath := temporary.Name()
@@ -31,21 +62,19 @@ func (s *Server) executeBackup(jobID string) {
 	defer os.Remove(temporaryPath)
 
 	if err := backup.Dump(ctx, s.config.DatabaseURL, temporaryPath); err != nil {
-		// The console only says that it failed; the reason is for whoever runs the server.
-		log.Printf("backup %s: %v", jobID, err)
-		_ = s.admin.FailBackup(ctx, jobID, "database export failed")
+		fail("database export failed", err)
 		return
 	}
 	fileName := "expenses-" + time.Now().UTC().Format("20060102T150405Z") + "-" + jobID + ".dump.enc"
 	finalPath := filepath.Join(s.config.BackupDir, fileName)
 	size, checksum, err := backup.Encrypt(temporaryPath, finalPath, s.config.BackupEncryptionKey)
 	if err != nil {
-		log.Printf("backup %s: %v", jobID, err)
 		_ = os.Remove(finalPath)
-		_ = s.admin.FailBackup(ctx, jobID, "backup encryption failed")
+		fail("backup encryption failed", err)
 		return
 	}
 	if err := s.admin.CompleteBackup(ctx, jobID, fileName, size, checksum); err != nil {
 		_ = os.Remove(finalPath)
+		fail("could not record the finished backup", err)
 	}
 }

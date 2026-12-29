@@ -119,8 +119,11 @@ instance.
 
 ## Restoring a backup
 
-Backups made from the admin console are encrypted files in the API's
-`expenses_backups` volume. Opening one takes the `BACKUP_ENCRYPTION_KEY` it was
+The API makes a backup every night after 02:00 in Lusaka, and the admin console
+makes one on request. Of the nightly ones it keeps the last 7 nights, 4 weeks and
+6 months; it never deletes one made by hand. It makes none when that would leave
+less than 1 GB of disk free. They are encrypted files in the API's
+`expenses_backups` volume, on this server only. Opening one takes the `BACKUP_ENCRYPTION_KEY` it was
 made with. CI makes a backup with the PostgreSQL tools from this image, restores
 it and compares every table, index and constraint. The server commands below are
 not run by CI, so rehearse them once before you need them.
