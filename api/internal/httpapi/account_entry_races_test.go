@@ -177,6 +177,86 @@ func TestAnEntryMovedMeanwhileIsNotChanged(t *testing.T) {
 	}
 }
 
+// Old entries can have a fee with no account. While it is being given one, the
+// entry has to wait, or it would take the fee from an account nobody checked.
+func TestAFeeBeingGivenAnAccountIsWaitedFor(t *testing.T) {
+	for _, method := range []string{"PATCH", "DELETE"} {
+		t.Run(method, func(t *testing.T) {
+			l := newLedger(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			wallet, other := l.account("Airtel", "cash", 0), l.account("Other", "cash", 0)
+			entry := l.expense(wallet, 100)
+			entry["transactionFee"] = 10
+			id := l.id(l.send("POST", "/v1/transactions", "", entry), http.StatusCreated)
+			if _, err := l.db.Exec(ctx, `
+				update transactions set account_id = null, source = 'historical_backfill' where user_id = $1 and origin_event_type = 'transaction_fee'
+			`, l.userID); err != nil {
+				t.Fatal(err)
+			}
+			gate, err := l.db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback(context.Background())
+			if _, err := gate.Exec(ctx, `update transactions set account_id = $2 where user_id = $1 and origin_event_type = 'transaction_fee'`, l.userID, other); err != nil {
+				t.Fatal(err)
+			}
+			status := make(chan int, 1)
+			go func() { status <- l.send(method, "/v1/transactions/"+id, "", l.expense(wallet, 100)).Code }()
+			l.waitForBlocked(ctx, gate, 1, nil)
+			if err := gate.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-status; got != http.StatusConflict {
+				t.Errorf("status = %d, want a conflict", got)
+			}
+			l.wantBalance(other, -10)
+		})
+	}
+}
+
+// The fee has to stay where it was found until the edit is saved, not only until
+// it was looked at.
+func TestAFeeStaysPutWhileItsEntryIsEdited(t *testing.T) {
+	l := newLedger(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	wallet, other := l.account("Airtel", "cash", 0), l.account("Other", "cash", 0)
+	category := l.id(l.send("POST", "/v1/categories", "", map[string]any{"name": "Groceries", "categoryGroup": "expense"}), http.StatusCreated)
+	entry := l.expense(wallet, 100)
+	entry["transactionFee"] = 10
+	id := l.id(l.send("POST", "/v1/transactions", "", entry), http.StatusCreated)
+	var fee string
+	if err := l.db.QueryRow(ctx, `select id from transactions where user_id = $1 and origin_event_type = 'transaction_fee'`, l.userID).Scan(&fee); err != nil {
+		t.Fatal(err)
+	}
+	// Holding its new category stops the edit after it has looked at the fee.
+	gate, err := l.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback(context.Background())
+	if _, err := gate.Exec(ctx, `select 1 from categories where id = $1 for update`, category); err != nil {
+		t.Fatal(err)
+	}
+	edit := l.expense(wallet, 100)
+	edit["categoryId"] = category
+	status := make(chan int, 1)
+	go func() { status <- l.send("PATCH", "/v1/transactions/"+id, "", edit).Code }()
+	l.waitForBlocked(ctx, gate, 1, nil)
+	if _, err := l.db.Exec(ctx, `set lock_timeout = '100ms'; update transactions set account_id = '`+other+`' where id = '`+fee+`'; reset lock_timeout`); err == nil {
+		t.Error("the fee was moved in the middle of the edit")
+	}
+	if err := gate.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-status; got != http.StatusOK {
+		t.Errorf("status = %d", got)
+	}
+	l.wantBalance(wallet, -110)
+}
+
 func TestAFeeIsNotTakenOutOfAClosedAccount(t *testing.T) {
 	l := newLedger(t)
 	ctx := context.Background()

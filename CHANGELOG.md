@@ -5,6 +5,8 @@
 - An account whose entries have all been deleted can be removed; it used to fail with an error
 - An entry can no longer be moved out of an account you have closed, or saved into one that is being closed at that moment
 - The account behind a loan or savings group can no longer be closed on its own, which left the loan or group unable to record anything
+- Activity searches your whole history. It used to look only through your latest 100 entries, so an older one seemed not to exist. It says how many entries match, shows more when you ask, and finds entries by category name too
+- Searching Activity while offline says that only the entries saved on your device were searched
 - Home shows free cash flow and alerts in your own default currency. They were always worked out from kwacha, whatever currency they were labelled with
 - Loans are shown, totalled and repaid in the currency they were borrowed in. Loans in different currencies are no longer added together, on the Loans page, in Reports or in reminders
 - A repayment or further borrowing has to use an account in the loan's own currency; paying a kwacha loan from a dollar account used to count one dollar as one kwacha

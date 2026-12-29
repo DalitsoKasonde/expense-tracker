@@ -47,53 +47,7 @@ func NewTransactionStore(db *pgxpool.Pool) *TransactionStore {
 }
 
 func (s *TransactionStore) ListByUser(ctx context.Context, userID string, limit, offset int) ([]Transaction, error) {
-	rows, err := s.db.Query(ctx, `
-		select t.id, t.user_id, t.transaction_date::text, t.entry_kind, t.amount::bigint, t.currency, t.account_id, t.destination_account_id, t.category_id,
-		       income_source_id, business_id, asset_id, loan_id, quantity, unit_price::bigint, fees::bigint, note, source, import_id,
-		       origin_event_id::text, origin_event_type, deleted_at::text, t.created_at::text, t.updated_at::text, c.name
-		from transactions t
-		left join categories c on c.id = t.category_id and c.user_id = t.user_id
-		where t.user_id = $1 and t.deleted_at is null
-		  -- Borrowing is stored as a cash receipt plus a matching liability
-		  -- increase. The latter is an internal accounting counterpart, not a
-		  -- second user activity. Keep it in the ledger for balances, but omit it
-		  -- from the user-facing activity feed before limit/offset are applied.
-		  and not exists (
-			select 1
-			from loans l
-			where l.id = t.loan_id
-			  and l.user_id = t.user_id
-			  and t.origin_event_type = 'borrowed_money'
-			  and t.entry_kind = 'income_borrowed'
-			  and t.account_id = l.liability_account_id
-		  )
-		order by t.transaction_date desc, t.created_at desc
-		limit $2 offset $3
-	`, userID, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var transactions []Transaction
-	for rows.Next() {
-		var t Transaction
-		var accountID *string
-		if err := rows.Scan(
-			&t.ID, &t.UserID, &t.TransactionDate, &t.EntryKind, &t.Amount, &t.Currency,
-			&accountID, &t.DestinationAccountID, &t.CategoryID, &t.IncomeSourceID, &t.BusinessID, &t.AssetID, &t.LoanID,
-			&t.Quantity, &t.UnitPrice, &t.Fees, &t.Note, &t.Source, &t.ImportID,
-			&t.OriginEventID, &t.OriginEventType, &t.DeletedAt, &t.CreatedAt, &t.UpdatedAt, &t.CategoryName,
-		); err != nil {
-			return nil, err
-		}
-		if accountID != nil {
-			t.AccountID = *accountID
-		}
-		transactions = append(transactions, t)
-	}
-
-	return transactions, rows.Err()
+	return s.listActivity(ctx, userID, ActivityFilter{}, limit, offset)
 }
 
 func (s *TransactionStore) GetByID(ctx context.Context, id, userID string) (Transaction, error) {
@@ -287,15 +241,21 @@ func entryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction, lockFee st
 	if entry.OriginEventID == nil || entry.OriginEventType == nil || *entry.OriginEventType != "transaction_with_fee" {
 		return accountIDs, nil
 	}
-	// A fee can have been moved to another account by itself.
+	// A fee can have been moved to another account by itself. One with no account
+	// is read too: it may be about to be given one, and is then waited for.
 	rows, err := tx.Query(ctx, `
-		select fee.account_id::text from transactions fee
-		where fee.account_id is not null and `+LinkedFeePredicate+lockFee, entry.UserID, *entry.OriginEventID, entry.ID)
+		select coalesce(fee.account_id::text, '') from transactions fee
+		where `+LinkedFeePredicate+lockFee, entry.UserID, *entry.OriginEventID, entry.ID)
 	if err != nil {
 		return nil, err
 	}
 	fees, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	return append(accountIDs, fees...), err
+	for _, id := range fees {
+		if id != "" {
+			accountIDs = append(accountIDs, id)
+		}
+	}
+	return accountIDs, err
 }
 
 // CheckEntryNotMoved is called once an entry's accounts are locked, to make sure
