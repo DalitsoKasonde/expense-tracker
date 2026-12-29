@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notifyEntriesChanged } from "@/lib/entries-bus";
 import AssetDetailPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   reload: vi.fn(),
   assetClass: "stock",
+  loading: false,
   dividends: [] as Array<Record<string, unknown>>,
 }));
 
@@ -24,7 +26,7 @@ vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 vi.mock("@/lib/use-unified-dashboard", () => ({
   useUnifiedDashboard: () => ({
-    loading: false,
+    loading: mocks.loading,
     reload: mocks.reload,
     data: {
       currency: "ZMW",
@@ -48,6 +50,7 @@ describe("AssetDetailPage", () => {
     mocks.push.mockReset();
     mocks.refresh.mockReset();
     mocks.assetClass = "stock";
+    mocks.loading = false;
     mocks.dividends = [];
     mocks.apiCall.mockImplementation((path: string, options?: { method?: string }) => {
       if (path === "/v1/accounts") return Promise.resolve([]);
@@ -261,6 +264,87 @@ describe("AssetDetailPage", () => {
     });
     expect(screen.getByText(/ZMW 12\.50 per share · LuSE close .*, \+2\.0% on the day/)).toBeInTheDocument();
     expect(mocks.reload).toHaveBeenCalled();
+  });
+
+  it("dates a value typed over the market price today, and counts shares added meanwhile", async () => {
+    let quantity = 10;
+    mocks.apiCall.mockImplementation((path: string) => {
+      if (path === "/v1/assets/asset-1/holding") {
+        return Promise.resolve({ quantity, totalCost: 10_000, avgCostBasis: 1_000, unrealizedPnl: 0, currentValueMinor: 11_000, lots: [] });
+      }
+      if (path === "/v1/market-data/luse") return Promise.resolve({ stocks: [], updatedAt: "", sourceName: "", sourceUrl: "" });
+      if (path === "/v1/market-data/luse/ZNCO") {
+        return Promise.resolve({
+          ticker: "ZNCO", name: "Zanaco", priceMinor: 1_250, changeMinor: 25, changePercent: 2.04, currency: "ZMW",
+          quotedAt: "2026-09-04T15:00:00Z", marketDate: "2026-09-04", sourceName: "Mansa Markets",
+          sourceUrl: "https://mansaapi.com", refreshInterval: "daily",
+        });
+      }
+      return Promise.resolve([]);
+    });
+    const saved = () => mocks.apiCall.mock.calls.filter(([path]) => path === "/v1/assets/asset-1/valuations").map(([, options]) => options.body);
+    render(<AssetDetailPage />);
+    const button = await screen.findByRole("button", { name: "Get market price" });
+    await waitFor(() => expect(button).toBeEnabled());
+
+    quantity = 20;
+    act(() => notifyEntriesChanged());
+    await waitFor(() => expect(mocks.apiCall.mock.calls.filter(([path]) => path === "/v1/assets/asset-1/holding")).toHaveLength(2));
+    await act(async () => undefined);
+    fireEvent.click(button);
+    await screen.findByText(/Valued at the .* LuSE close/);
+    expect(saved()[0]).toMatchObject({ valuationDate: "2026-09-04", currentValueMinor: 25_000 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Update current value" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Get market price" }));
+    await waitFor(() => expect(screen.getByLabelText("Value on")).toHaveValue("2026-09-04"));
+    fireEvent.change(screen.getByLabelText("Current value (ZMW)"), { target: { value: "260" } });
+    expect(screen.getByLabelText("Value on")).not.toHaveValue("2026-09-04");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update value" }));
+    await waitFor(() => expect(saved()).toHaveLength(2));
+    expect(saved()[1]).toMatchObject({ currentValueMinor: 26_000, source: "manual" });
+    expect(saved()[1].valuationDate > "2026-09-04").toBe(true);
+  });
+
+  it("dates the next value today only once the last one is saved and shown", async () => {
+    let online = true;
+    mocks.apiCall.mockImplementation((path: string) => path === "/v1/assets/asset-1/holding" && !online
+      ? Promise.reject(new Error("No connection"))
+      : Promise.resolve(path === "/v1/assets/asset-1/holding"
+      ? { quantity: 10, totalCost: 10_000, avgCostBasis: 1_000, unrealizedPnl: 0, currentValueMinor: 11_000, lots: [] }
+      : path === "/v1/market-data/luse" ? { stocks: [], updatedAt: "", sourceName: "", sourceUrl: "" } : []));
+    render(<AssetDetailPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update current value" }));
+    fireEvent.change(screen.getByLabelText("Current value (ZMW)"), { target: { value: "150" } });
+    fireEvent.change(screen.getByLabelText("Value on"), { target: { value: "2026-03-01" } });
+    online = false;
+    fireEvent.click(screen.getByRole("button", { name: "Update value" }));
+    await screen.findAllByText("No connection");
+    expect(screen.getByLabelText("Value on")).toHaveValue("2026-03-01");
+    online = true;
+    fireEvent.click(screen.getByRole("button", { name: "Update value" }));
+    await screen.findByText("Valuation updated.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Update current value" }));
+    expect(screen.getByLabelText("Value on")).not.toHaveValue("2026-03-01");
+    expect(screen.getByLabelText("Current value (ZMW)")).toHaveValue(null);
+  });
+
+  it("keeps a half-filled form when entries sync in the background", async () => {
+    mocks.assetClass = "bond";
+    const { rerender } = render(<AssetDetailPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm principal received" }));
+    const received = () => within(screen.getByRole("dialog", { name: "Confirm principal received" })).getByLabelText("Date received");
+    fireEvent.change(received(), { target: { value: "2020-02-02" } });
+
+    mocks.loading = true;
+    rerender(<AssetDetailPage />);
+    mocks.loading = false;
+    rerender(<AssetDetailPage />);
+
+    expect(received()).toHaveValue("2020-02-02");
   });
 
   it("links from a stock to the add form with that stock preselected", async () => {
