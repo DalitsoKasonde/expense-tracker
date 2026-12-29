@@ -129,10 +129,12 @@ Always restore into a **new, empty** database and check it before switching to
 it. Never restore over the live one. Run everything on the VM in
 `/opt/apps/expense-tracker`; none of it needs the app to be running.
 
-1. Create the empty database, owned by the app's user:
+1. Create the empty database, owned by the app's user and named for today, here
+   29 December 2026. If it says the database exists, stop and choose another
+   name: after an earlier restore, that one may be live.
 
    ```bash
-   docker exec postgres createdb -U postgres -O expenses_user expense_tracker_restored
+   docker exec postgres createdb -U postgres -O expenses_user expense_tracker_20261229
    ```
 
 2. Open a shell with the tools, the key and the backups. Use an API image from
@@ -149,11 +151,15 @@ it. Never restore over the live one. Run everything on the VM in
    is written, so a damaged backup or the wrong key stops here. The restore is all
    or nothing. It asks for the password in `DATABASE_URL`.
 
+   If `/backups` is empty, the volume name was wrong. If the key is refused and
+   `.env.prod` has it in quotes, run `export BACKUP_ENCRYPTION_KEY=<key>` without
+   them first; this command keeps quotes that the app's own start-up removes.
+
    ```bash
    ls -l /backups
    ./adminctl decrypt-backup /backups/<file>.dump.enc /tmp/restore.dump
    pg_restore --no-owner --no-acl --exit-on-error --single-transaction \
-     --host postgres --username expenses_user --dbname expense_tracker_restored \
+     --host postgres --username expenses_user --dbname expense_tracker_20261229 \
      /tmp/restore.dump
    ```
 
@@ -161,7 +167,7 @@ it. Never restore over the live one. Run everything on the VM in
    deletes the decrypted copy.
 
    ```bash
-   psql --host postgres --username expenses_user --dbname expense_tracker_restored \
+   psql --host postgres --username expenses_user --dbname expense_tracker_20261229 \
      --command "select count(*), max(transaction_date), max(created_at) from transactions"
    ```
 
@@ -170,13 +176,21 @@ it. Never restore over the live one. Run everything on the VM in
 
    ```bash
    docker stop chuma-api
-   # In .env.prod, change the database name in DATABASE_URL to expense_tracker_restored
+   # In .env.prod, change the database name in DATABASE_URL to expense_tracker_20261229
    docker compose -f docker-compose.prod.yml -f docker-compose.deploy.yml up -d api
    ```
 
-   On startup it applies any migrations newer than the backup. After a migration
-   that went wrong, set `IMAGE_TAG` in `.env` to the version before it first.
-   To go back, put the old name in `DATABASE_URL` and run the last command again.
+   On startup it applies any migrations newer than the backup. Password changes,
+   deactivated users and the record of emails sent also go back to the time of
+   the backup, so check those, and expect that a digest may be sent again.
+
+   After a migration that went wrong, first set `IMAGE_TAG` in `.env` to the
+   version before it, and leave out `api` at the end so that web changes too. Fix
+   or revert that migration before anything is pushed to `main`, which deploys the
+   newest code again.
+
+   To go back, put the old database name and `IMAGE_TAG` back and run the last
+   command again. Entries made meanwhile stay in the restored database.
 
 Without the server, `go run ./cmd/adminctl decrypt-backup <file> <new file>` in
 `api/` opens a backup with only the key in the environment. The result is not

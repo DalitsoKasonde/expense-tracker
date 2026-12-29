@@ -34,7 +34,8 @@ func Dump(ctx context.Context, databaseURL, destination string) error {
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
 		return errors.New("DATABASE_URL is not a valid postgres:// address")
 	}
-	// Read as the app reads it, so both always mean the same server.
+	// Read as the app reads it, so both always mean the same server. Of several
+	// hosts only the first is used, and the backup fails if that one is down.
 	target, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
 		return errors.New("DATABASE_URL is not a valid postgres:// address")
