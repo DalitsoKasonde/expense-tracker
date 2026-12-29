@@ -272,4 +272,42 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	}))
 	router.Patch("/v1/notes/{id}", updatePlanned(s, plan.UpdateNote))
 	router.Delete("/v1/notes/{id}", s.deletePlanned(plan.DeleteNote))
+
+	router.Get("/v1/goals", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		goals, err := plan.Goals(r.Context(), userID, true)
+		return map[string]any{"goals": goals}, err
+	}))
+	router.Post("/v1/goals", createPlanned(s, plan.CreateGoal, plan.Goal))
+	router.Get("/v1/goals/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		return plan.Goal(r.Context(), userID, id)
+	}))
+	router.Patch("/v1/goals/{id}", updatePlanned(s, plan.UpdateGoal))
+	router.Delete("/v1/goals/{id}", s.deletePlanned(plan.DeleteGoal))
+	router.Post("/v1/goals/{id}/photo", s.setPhoto())
+	router.Delete("/v1/goals/{id}/photo", s.deletePlanned(plan.RemovePhoto))
+	router.Post("/v1/goal-steps", createPlanned(s, plan.CreateGoalStep, plan.GoalOfStep))
+	router.Patch("/v1/goal-steps/{id}", updatePlanned(s, plan.UpdateGoalStep))
+	router.Delete("/v1/goal-steps/{id}", s.deletePlanned(plan.DeleteGoalStep))
+
+	// Without a goal in the address, the photo is the one at the top of Today.
+	router.Post("/v1/today/photo", s.setPhoto())
+	router.Delete("/v1/today/photo", s.deletePlanned(plan.RemovePhoto))
+	router.Get("/v1/photos/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		return plan.Photo(r.Context(), userID, id)
+	}))
+}
+
+// setPhoto takes a photo inside JSON like everything else, so signing in,
+// offline copies and signing out treat it like everything else.
+func (s *Server) setPhoto() http.HandlerFunc {
+	return s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		input, err := readBody[struct {
+			Data []byte `json:"data"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		photoID, err := s.planning.SetPhoto(r.Context(), userID, id, input.Data)
+		return map[string]string{"photoId": photoID}, err
+	})
 }
