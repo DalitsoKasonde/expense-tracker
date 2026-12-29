@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -311,24 +313,112 @@ func (s *AccountStore) Delete(ctx context.Context, id, userID string) error {
 		return ErrAccountHasBalance
 	}
 
-	if transactionCount > 0 {
-		tag, err := tx.Exec(ctx, `
-			update accounts
-			set archived_at = now()
-			where id = $1 and user_id = $2 and archived_at is null
-		`, id, userID)
-		if err := normalizeExecResult(tag, err); err != nil {
-			return err
-		}
-		return tx.Commit(ctx)
+	// These cannot work without their account, and outlive its balance: a repaid
+	// loan opens again when more is borrowed, and a group starts another cycle.
+	var needed bool
+	if err := tx.QueryRow(ctx, `
+		select exists (select 1 from loans where liability_account_id = $1)
+		    or exists (select 1 from savings_groups where account_id = $1)
+	`, id).Scan(&needed); err != nil {
+		return err
+	}
+	if needed {
+		return ErrAccountNeeded
 	}
 
-	tag, err := tx.Exec(ctx, `
+	if transactionCount > 0 {
+		return closeAccount(ctx, tx, id, userID)
+	}
+
+	// Deleted entries, and a bond paid from the account, still refer to it. The
+	// database refuses to remove it then, so it is closed instead.
+	attempt, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	tag, err := attempt.Exec(ctx, `
 		delete from accounts
 		where id = $1 and user_id = $2
+	`, id, userID)
+	if IsInvalidReference(err) {
+		if err := attempt.Rollback(ctx); err != nil {
+			return err
+		}
+		return closeAccount(ctx, tx, id, userID)
+	}
+	if err := normalizeExecResult(tag, err); err != nil {
+		return err
+	}
+	if err := attempt.Commit(ctx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func closeAccount(ctx context.Context, tx pgx.Tx, id, userID string) error {
+	tag, err := tx.Exec(ctx, `
+		update accounts
+		set archived_at = now()
+		where id = $1 and user_id = $2 and archived_at is null
 	`, id, userID)
 	if err := normalizeExecResult(tag, err); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// LockEntryAccounts keeps an entry's accounts as they are until it is saved. An
+// earlier check alone leaves room for one to be closed or change currency in
+// between.
+//
+// The accounts it moves into must be this person's, open and in its currency.
+// Those it leaves only have to be open: taking money out of a closed one would
+// give it a balance no screen shows, but leaving one in the wrong currency is how
+// such an entry gets repaired. Blank ids are skipped. Locking them together in id
+// order, as deleting an entry does, keeps two entries from waiting on each other.
+func LockEntryAccounts(ctx context.Context, tx pgx.Tx, userID, currency string, into, leaving []string) error {
+	wanted := map[string]bool{}
+	for _, id := range leaving {
+		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
+			wanted[id] = false
+		}
+	}
+	for _, id := range into {
+		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
+			wanted[id] = true
+		}
+	}
+	rows, err := tx.Query(ctx, `
+		select id::text, currency, archived_at is not null
+		from accounts
+		where user_id = $1 and id = any($2::uuid[])
+		order by id
+		for share
+	`, userID, slices.Collect(maps.Keys(wanted)))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := 0
+	for rows.Next() {
+		var id, accountCurrency string
+		var closed bool
+		if err := rows.Scan(&id, &accountCurrency, &closed); err != nil {
+			return err
+		}
+		if closed {
+			return ErrEntryAccountClosed
+		}
+		if wanted[id] && accountCurrency != currency {
+			return invalid("entry currency must match the account it moves through")
+		}
+		found++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if found != len(wanted) {
+		return invalid("the account must be active and belong to the signed-in user")
+	}
+	return nil
 }

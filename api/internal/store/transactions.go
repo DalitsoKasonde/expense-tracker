@@ -214,6 +214,83 @@ const LinkedFeePredicate = `
 	)
 `
 
+// EntryReachesDestination reports whether an entry of this kind moves money into
+// its destination account. The entry form used to send one with every kind, so
+// expenses and income can carry an account they never touched.
+func EntryReachesDestination(entryKind string) bool {
+	switch entryKind {
+	case "saving_transfer", "loan_receivable_advance", "loan_receivable_repayment", "debt_principal_payment":
+		return true
+	}
+	return false
+}
+
+// EntryAccounts lists the accounts whose balance an entry and its fee affect.
+func EntryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction) ([]string, error) {
+	return entryAccounts(ctx, tx, entry, "")
+}
+
+func entryAccounts(ctx context.Context, tx pgx.Tx, entry Transaction, lockFee string) ([]string, error) {
+	accountIDs := []string{}
+	if entry.AccountID != "" {
+		accountIDs = append(accountIDs, entry.AccountID)
+	}
+	if entry.DestinationAccountID != nil && EntryReachesDestination(entry.EntryKind) {
+		accountIDs = append(accountIDs, *entry.DestinationAccountID)
+	}
+	if entry.OriginEventID == nil || entry.OriginEventType == nil || *entry.OriginEventType != "transaction_with_fee" {
+		return accountIDs, nil
+	}
+	// A fee can have been moved to another account by itself. One with no account
+	// is read too: it may be about to be given one, and is then waited for.
+	rows, err := tx.Query(ctx, `
+		select coalesce(fee.account_id::text, '') from transactions fee
+		where `+LinkedFeePredicate+lockFee, entry.UserID, *entry.OriginEventID, entry.ID)
+	if err != nil {
+		return nil, err
+	}
+	fees, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for _, id := range fees {
+		if id != "" {
+			accountIDs = append(accountIDs, id)
+		}
+	}
+	return accountIDs, err
+}
+
+// CheckEntryNotMoved is called once an entry's accounts are locked, to make sure
+// they are still the ones it and its fee are in. Another edit may have moved
+// either meanwhile, to an account that nobody has checked.
+func CheckEntryNotMoved(ctx context.Context, tx pgx.Tx, entry Transaction, locked []string) error {
+	var accountID, destinationID string
+	err := tx.QueryRow(ctx, `
+		select coalesce(account_id::text, ''), coalesce(destination_account_id::text, '')
+		from transactions
+		where id = $1 and user_id = $2 and deleted_at is null
+		for update
+	`, entry.ID, entry.UserID).Scan(&accountID, &destinationID)
+	if err != nil {
+		return normalizeWriteError(err)
+	}
+	expected := ""
+	if entry.DestinationAccountID != nil {
+		expected = *entry.DestinationAccountID
+	}
+	if accountID != entry.AccountID || destinationID != expected {
+		return ErrEntryMoved
+	}
+	current, err := entryAccounts(ctx, tx, entry, " for update of fee")
+	if err != nil {
+		return err
+	}
+	for _, id := range current {
+		if !slices.Contains(locked, id) {
+			return ErrEntryMoved
+		}
+	}
+	return nil
+}
+
 /*
 DeleteEntry removes an entry together with everything recorded because of it.
 
@@ -232,12 +309,9 @@ func (s *TransactionStore) DeleteEntry(ctx context.Context, entry Transaction) e
 	}
 	defer dbTx.Rollback(ctx)
 
-	accountIDs := []string{}
-	if entry.AccountID != "" {
-		accountIDs = append(accountIDs, entry.AccountID)
-	}
-	if entry.DestinationAccountID != nil {
-		accountIDs = append(accountIDs, *entry.DestinationAccountID)
+	accountIDs, err := EntryAccounts(ctx, dbTx, entry)
+	if err != nil {
+		return err
 	}
 	// Locked in id order, so two deletes on the same loan cannot each see the
 	// other's money still there, nor wait on each other forever.
@@ -259,6 +333,9 @@ func (s *TransactionStore) DeleteEntry(ctx context.Context, entry Transaction) e
 	// it a balance again, on an account no screen shows.
 	if slices.Contains(closed, true) {
 		return ErrEntryAccountClosed
+	}
+	if err := CheckEntryNotMoved(ctx, dbTx, entry, accountIDs); err != nil {
+		return err
 	}
 
 	tag, err := dbTx.Exec(ctx, `

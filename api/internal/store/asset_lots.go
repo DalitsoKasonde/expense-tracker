@@ -125,7 +125,7 @@ func (s *AssetLotStore) ListByAsset(ctx context.Context, userID, assetID string)
 		       unit_price, fees, total_cost, acquisition_date::text, created_at::text
 		from asset_lots
 		where user_id = $1 and asset_id = $2
-		order by acquisition_date asc, created_at asc
+		order by acquisition_date asc, created_at asc, id asc
 	`, userID, assetID)
 	if err != nil {
 		return nil, err
@@ -270,7 +270,7 @@ func (s *AssetLotStore) SellFIFO(ctx context.Context, userID string, input Equit
 		select id, quantity::float8, remaining_quantity::float8, total_cost::bigint
 		from asset_lots
 		where user_id = $1 and asset_id = $2 and remaining_quantity > 0
-		order by acquisition_date asc, created_at asc
+		order by acquisition_date asc, created_at asc, id asc
 		for update
 	`, userID, input.AssetID)
 	if err != nil {

@@ -779,7 +779,8 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
                 : amountMinor,
             currency: formData.currency,
             accountId: historicalBackfill ? undefined : formData.accountId,
-            destinationAccountId: formData.destinationAccountId || undefined,
+            destinationAccountId:
+              formData.entryKind === "saving_transfer" ? formData.destinationAccountId || undefined : undefined,
             categoryId: showCategories ? formData.categoryId || undefined : undefined,
             businessId: showBusiness ? formData.businessId || undefined : undefined,
             assetId: formData.entryKind === "investment_buy" ? investmentAssetId || undefined : undefined,
