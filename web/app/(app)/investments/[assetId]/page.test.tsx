@@ -293,7 +293,7 @@ describe("AssetDetailPage", () => {
     await screen.findByText(/Valued at the .* LuSE close/);
     expect(saved()[0]).toMatchObject({ valuationDate: "2026-09-04", currentValueMinor: 25_000 });
 
-    fireEvent.click(screen.getByRole("button", { name: "Update value" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update current value" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Get market price" }));
     await waitFor(() => expect(screen.getByLabelText("Value on")).toHaveValue("2026-09-04"));

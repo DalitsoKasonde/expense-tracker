@@ -6,6 +6,7 @@
 - Shares bought since your last valuation are added at what they cost, instead of not counting until the next valuation
 - A purchase or sale you enter late, dated before a valuation, now changes what the investment is worth
 - Reports includes your bonds in net worth, so it now agrees with Home
+- Getting a market price counts shares you have just added from the menu, and a value you type yourself is dated today unless you choose another date
 - An account whose entries have all been deleted can be removed; it used to fail with an error
 - An entry can no longer be moved out of an account you have closed, or saved into one that is being closed at that moment
 - The account behind a loan or savings group can no longer be closed on its own, which left the loan or group unable to record anything
