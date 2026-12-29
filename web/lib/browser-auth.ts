@@ -2,6 +2,8 @@
 
 import { signOut as nextAuthSignOut } from "next-auth/react";
 import { getApiBaseUrl } from "./client-api";
+import { deleteSavedPages, releaseDevice } from "./device-data";
+import { beginSignOut, completeSignOut, deviceUser, signingOutUser, signOutPending } from "./device-user";
 
 type Credentials = {
   email: string;
@@ -24,18 +26,81 @@ export async function establishApiSession(credentials: Credentials) {
   }
 }
 
-export async function clearApiSession() {
+/** Whether the API no longer accepts this browser. */
+async function clearApiSession(): Promise<boolean> {
   try {
-    await fetch(`${getApiBaseUrl()}/v1/auth/logout`, {
+    const response = await fetch(`${getApiBaseUrl()}/v1/auth/logout`, {
       method: "POST",
       credentials: "include",
     });
+    // Refused as not signed in is as good as signed out.
+    return response.ok || response.status === 401 || response.status === 403;
   } catch {
-    // Keep logout resilient even if the API is temporarily unreachable.
+    return false;
   }
 }
 
+/**
+ * What the server says about the session, as opposed to what next-auth's hook
+ * reports, which is "signed out" for any failure to ask.
+ */
+export async function readSessionState(): Promise<"signed-in" | "signed-out" | "unknown"> {
+  try {
+    const response = await fetch("/api/auth/session", { cache: "no-store" });
+    if (!response.ok) return "unknown";
+    const session = (await response.json()) as { user?: unknown } | null;
+    return session?.user ? "signed-in" : "signed-out";
+  } catch {
+    return "unknown";
+  }
+}
+
+let finishing: Promise<boolean> | null = null;
+
+/**
+ * Carries a requested sign-out through, as often as it takes.
+ *
+ * The device is closed first and regardless, since that needs no connection.
+ * Returns false when the server could not be told; the request stays pending
+ * and SignOutGate keeps the app shut until it succeeds.
+ */
+export function finishSignOut(): Promise<boolean> {
+  finishing ??= runSignOut().finally(() => {
+    finishing = null;
+  });
+  return finishing;
+}
+
+/**
+ * Every reply to a session request renews the cookie, so one already on its way
+ * when the person signs out quietly signs them back in. Checked, and repeated.
+ */
+async function endWebSession(): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Another tab may have finished this, and someone else signed in, meanwhile.
+    if (!signOutPending()) return true;
+    try {
+      await nextAuthSignOut({ redirect: false });
+    } catch {
+      return false;
+    }
+    const state = await readSessionState();
+    if (state !== "signed-in") return state === "signed-out";
+  }
+  return false;
+}
+
+async function runSignOut() {
+  await releaseDevice({ signedOutBy: signingOutUser() ?? deviceUser() });
+  if (!(await clearApiSession())) return false;
+  if (!(await endWebSession())) return false;
+  // Again, now that no signed-in page can still be on its way into the cache.
+  await deleteSavedPages();
+  completeSignOut();
+  return true;
+}
+
 export async function signOutEverywhere() {
-  await clearApiSession();
-  await nextAuthSignOut({ callbackUrl: "/login" });
+  beginSignOut();
+  await finishSignOut();
 }

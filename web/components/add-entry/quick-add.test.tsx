@@ -24,7 +24,7 @@ vi.mock("@/lib/use-user-currency", () => ({
 }));
 
 function installStorage() {
-  const store = new Map<string, string>();
+  const store = new Map<string, string>([["expenses.deviceUser", "me"]]);
   Object.defineProperty(window, "localStorage", {
     configurable: true,
     value: {

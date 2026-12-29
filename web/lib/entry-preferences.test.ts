@@ -32,7 +32,7 @@ describe("remembering the account per entry kind", () => {
   let store: Map<string, string>;
 
   beforeEach(() => {
-    store = new Map();
+    store = new Map([["expenses.deviceUser", "me"]]);
     installStorage(store);
   });
 
@@ -74,7 +74,7 @@ describe("remembering fees per account", () => {
   let store: Map<string, string>;
 
   beforeEach(() => {
-    store = new Map();
+    store = new Map([["expenses.deviceUser", "me"]]);
     installStorage(store);
   });
 
@@ -124,7 +124,7 @@ describe("remembering fees per account", () => {
 });
 
 describe("remembering recent categories per entry kind", () => {
-  beforeEach(() => installStorage(new Map()));
+  beforeEach(() => installStorage(new Map([["expenses.deviceUser", "me"]])));
 
   it("offers the most recently used first, each once", () => {
     rememberCategoryForEntryKind("expense_living", "food");

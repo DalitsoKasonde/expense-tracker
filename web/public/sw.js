@@ -1,4 +1,7 @@
-const CACHE_NAME = "expenses-v0.4";
+const CACHE_NAME = "expenses-v0.5";
+// Signed-in pages carry the person's initials and email, so they are kept apart
+// from the images: signing out deletes this cache by name (lib/device-data.ts).
+const PAGE_CACHE = "expenses-pages";
 // Only assets the app actually renders. This list used to precache
 // /logo.png (1.4 MB, referenced nowhere) and /inscribed-logo.png (the Open
 // Graph image, fetched by crawlers server-side and never by the app), which
@@ -30,7 +33,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
+          if (name !== CACHE_NAME && name !== PAGE_CACHE) {
             return caches.delete(name);
           }
         })
@@ -65,23 +68,30 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigation requests (HTML pages): network-first with cache fallback
-  // This prevents the stale-while-revalidate loop where background
-  // revalidation of /today triggers manifest fetches and vice versa.
-  if (request.mode === "navigate") {
+  // Pages, whether loaded whole or as the data Next fetches when moving between
+  // them: network-first with cache fallback. This prevents the
+  // stale-while-revalidate loop where background revalidation of /today
+  // triggers manifest fetches and vice versa, and keeps one person's page from
+  // being served to the next while there is a connection.
+  if (request.mode === "navigate" || url.searchParams.has("_rsc") || request.headers.get("RSC")) {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, clone);
-            });
+            event.waitUntil(
+              caches.open(PAGE_CACHE)
+                .then((cache) => cache.put(request, clone))
+                .catch(() => {
+                  // A full cache only costs the offline copy.
+                })
+            );
           }
           return networkResponse;
         })
         .catch(async () => {
-          const cachedResponse = await caches.match(request);
+          const pages = await caches.open(PAGE_CACHE);
+          const cachedResponse = await pages.match(request);
           return cachedResponse || new Response("Offline", {
             status: 503,
             headers: { "Content-Type": "text/plain" },
