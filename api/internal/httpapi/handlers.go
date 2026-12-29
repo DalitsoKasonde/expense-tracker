@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"mime/multipart"
 	"net/http"
@@ -544,11 +545,14 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		TransactionFee       *int64   `json:"transactionFee"`
 		Note                 *string  `json:"note"`
 		Source               string   `json:"source"`
-		ImportID             *string  `json:"importId"`
-		ClientID             *string  `json:"clientId"` // For offline sync
-		OriginEventID        *string  `json:"originEventId"`
-		OriginEventType      *string  `json:"originEventType"`
-		HistoricalBackfill   bool     `json:"historicalBackfill"`
+		// Never used. Saved requests are recognised by a hash of this whole
+		// struct, so removing or moving a field makes every retry of an entry
+		// saved before the change look like a different request.
+		ImportID           *string `json:"importId"`
+		ClientID           *string `json:"clientId"` // For offline sync
+		OriginEventID      *string `json:"originEventId"`
+		OriginEventType    *string `json:"originEventType"`
+		HistoricalBackfill bool    `json:"historicalBackfill"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -735,7 +739,6 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		Fees:                 req.Fees,
 		Note:                 req.Note,
 		Source:               req.Source,
-		ImportID:             req.ImportID,
 		OriginEventID:        req.OriginEventID,
 		OriginEventType:      req.OriginEventType,
 	}
@@ -1396,45 +1399,14 @@ func (s *Server) previewImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get first 10 rows for preview
-	rows, err := s.imports.GetRowsByImportID(r.Context(), id, 10, 0)
+	// Every row, because every row is what confirming records.
+	rows, err := s.imports.GetRows(r.Context(), id)
 	if err != nil {
 		http.Error(w, "failed to get preview", http.StatusInternalServerError)
 		return
 	}
 
 	imp.Rows = rows
-	writeJSON(w, http.StatusOK, imp)
-}
-
-func (s *Server) updateMappings(w http.ResponseWriter, r *http.Request) {
-	claims, ok := auth.ClaimsFromContext(r.Context())
-	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	id := chi.URLParam(r, "id")
-
-	var req struct {
-		Mappings json.RawMessage `json:"mappings"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
-		return
-	}
-
-	if err := s.imports.UpdateMappings(r.Context(), id, claims.UserID, req.Mappings); err != nil {
-		http.Error(w, "failed to update mappings", http.StatusInternalServerError)
-		return
-	}
-
-	if err := s.imports.UpdateStatus(r.Context(), id, claims.UserID, "ready_to_confirm", nil); err != nil {
-		http.Error(w, "failed to update status", http.StatusInternalServerError)
-		return
-	}
-
-	imp, _ := s.imports.GetByID(r.Context(), id, claims.UserID)
 	writeJSON(w, http.StatusOK, imp)
 }
 
@@ -1445,108 +1417,11 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := chi.URLParam(r, "id")
-	imp, err := s.imports.GetByID(r.Context(), id, claims.UserID)
+	imp, err := s.imports.Confirm(r.Context(), chi.URLParam(r, "id"), claims.UserID, inferIncomeSourceType)
 	if err != nil {
-		http.Error(w, "import not found", http.StatusNotFound)
+		writeImportError(w, err, "We could not confirm the result of this import. Try again; it will not be recorded twice.")
 		return
 	}
-
-	if imp.Status != "ready_to_confirm" {
-		http.Error(w, "import not ready to confirm", http.StatusBadRequest)
-		return
-	}
-
-	// Get all rows and create transactions for each
-	rows, err := s.imports.GetRows(r.Context(), id)
-	if err != nil {
-		http.Error(w, "failed to get rows", http.StatusInternalServerError)
-		return
-	}
-
-	categories, err := s.categories.ListByUser(r.Context(), claims.UserID)
-	if err != nil {
-		http.Error(w, "failed to load categories", http.StatusInternalServerError)
-		return
-	}
-	categoryIDsByName := make(map[string]string, len(categories))
-	for _, category := range categories {
-		categoryIDsByName[strings.ToLower(category.CategoryGroup)+"::"+strings.ToLower(strings.TrimSpace(category.Name))] = category.ID
-	}
-
-	incomeSources, err := s.incomeSources.ListByUser(r.Context(), claims.UserID)
-	if err != nil {
-		http.Error(w, "failed to load income sources", http.StatusInternalServerError)
-		return
-	}
-	incomeSourceIDsByName := make(map[string]string, len(incomeSources))
-	for _, source := range incomeSources {
-		incomeSourceIDsByName[strings.ToLower(strings.TrimSpace(source.Name))] = source.ID
-	}
-
-	for _, row := range rows {
-		if row.Mapped == nil {
-			continue
-		}
-
-		var txData legacyMappedTransaction
-		if err := json.Unmarshal(*row.Mapped, &txData); err != nil {
-			continue
-		}
-
-		var categoryID *string
-		if txData.CategoryName != nil && strings.TrimSpace(*txData.CategoryName) != "" {
-			key := "expense::" + strings.ToLower(strings.TrimSpace(*txData.CategoryName))
-			idValue, exists := categoryIDsByName[key]
-			if !exists {
-				category, err := s.categories.Create(r.Context(), claims.UserID, *txData.CategoryName, "expense", nil)
-				if err != nil {
-					continue
-				}
-				idValue = category.ID
-				categoryIDsByName[key] = idValue
-			}
-			categoryID = &idValue
-		}
-
-		var incomeSourceID *string
-		if txData.IncomeSourceName != nil && strings.TrimSpace(*txData.IncomeSourceName) != "" {
-			key := strings.ToLower(strings.TrimSpace(*txData.IncomeSourceName))
-			idValue, exists := incomeSourceIDsByName[key]
-			if !exists {
-				source, err := s.incomeSources.Create(r.Context(), claims.UserID, *txData.IncomeSourceName, inferIncomeSourceType(*txData.IncomeSourceName))
-				if err != nil {
-					continue
-				}
-				idValue = source.ID
-				incomeSourceIDsByName[key] = idValue
-			}
-			incomeSourceID = &idValue
-		}
-
-		tx := store.Transaction{
-			UserID:          claims.UserID,
-			TransactionDate: txData.TransactionDate,
-			EntryKind:       txData.EntryKind,
-			Amount:          txData.Amount,
-			Currency:        txData.Currency,
-			AccountID:       txData.AccountID,
-			CategoryID:      categoryID,
-			IncomeSourceID:  incomeSourceID,
-			Note:            txData.Note,
-			Source:          "import",
-			ImportID:        &id,
-		}
-
-		s.transactions.Create(r.Context(), tx)
-	}
-
-	if err := s.imports.UpdateStatus(r.Context(), id, claims.UserID, "confirmed", nil); err != nil {
-		http.Error(w, "failed to confirm import", http.StatusInternalServerError)
-		return
-	}
-
-	imp, _ = s.imports.GetByID(r.Context(), id, claims.UserID)
 	writeJSON(w, http.StatusOK, imp)
 }
 
@@ -1557,34 +1432,25 @@ func (s *Server) undoImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := chi.URLParam(r, "id")
-	imp, err := s.imports.GetByID(r.Context(), id, claims.UserID)
+	imp, err := s.imports.Undo(r.Context(), chi.URLParam(r, "id"), claims.UserID)
 	if err != nil {
-		http.Error(w, "import not found", http.StatusNotFound)
+		writeImportError(w, err, "We could not confirm that the import was undone. Try again.")
 		return
 	}
-
-	if imp.Status != "confirmed" {
-		http.Error(w, "only confirmed imports can be undone", http.StatusBadRequest)
-		return
-	}
-
-	if _, err := s.db.Exec(r.Context(), `
-		update transactions
-		set deleted_at = now(), updated_at = now()
-		where user_id = $1 and import_id = $2 and deleted_at is null
-	`, claims.UserID, id); err != nil {
-		http.Error(w, "failed to undo imported transactions", http.StatusInternalServerError)
-		return
-	}
-
-	if err := s.imports.UpdateStatus(r.Context(), id, claims.UserID, "undone", nil); err != nil {
-		http.Error(w, "failed to undo import", http.StatusInternalServerError)
-		return
-	}
-
-	imp, _ = s.imports.GetByID(r.Context(), id, claims.UserID)
 	writeJSON(w, http.StatusOK, imp)
+}
+
+func writeImportError(w http.ResponseWriter, err error, genericMessage string) {
+	var invalid store.ValidationError
+	switch {
+	case errors.As(err, &invalid):
+		http.Error(w, invalid.Error(), http.StatusBadRequest)
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "import not found", http.StatusNotFound)
+	default:
+		log.Printf("import: %v", err)
+		http.Error(w, genericMessage, http.StatusInternalServerError)
+	}
 }
 
 // Investment Types

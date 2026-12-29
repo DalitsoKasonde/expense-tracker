@@ -1,95 +1,45 @@
 "use client";
 
-import { useSession } from "next-auth/react";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
 import {
+  AsyncErrorState,
+  Button,
+  buttonClass,
+  ConfirmationDialog,
+  EmptyState,
+  LoadingSkeleton,
   PageHeader,
   PageShell,
 } from "@/components/ui";
-import { getApiBaseUrl } from "@/lib/client-api";
-
-interface Import {
-  id: string;
-  status: string;
-  error?: string;
-  createdAt: string;
-}
+import { useApiCall } from "@/lib/client-api";
+import { importStatusLabel, missingRows, useImportData, type ImportRecord } from "@/lib/imports";
 
 export default function ImportDetailPage() {
-  const { data: session } = useSession();
-  const params = useParams<{ id: string }>();
+  const importId = useParams<{ id: string }>()?.id ?? "";
   const router = useRouter();
-  const importId = params?.id ?? "";
-
-  const [imp, setImp] = useState<Import | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const apiCall = useApiCall();
+  const { data: imp, loading, error, notFound, retry } = useImportData<ImportRecord>(`/v1/imports/${importId}`);
+  const [asking, setAsking] = useState(false);
   const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState("");
 
-  useEffect(() => {
-    if (!session?.accessToken || !importId) {
-      setLoading(false);
-      return;
-    }
-
-    const fetchImport = async () => {
-      try {
-        const response = await fetch(
-          `${getApiBaseUrl()}/v1/imports/${importId}`,
-          {
-            headers: {
-              Authorization: `Bearer ${session.accessToken}`,
-            },
-            credentials: "include",
-          }
-        );
-
-        if (response.ok) {
-          const json = await response.json();
-          setImp(json);
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load import");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchImport();
-  }, [importId, session?.accessToken]);
-
-  const handleUndo = async () => {
-    if (!imp || !session?.accessToken || !importId) return;
-
+  const undo = async () => {
     setUndoing(true);
+    setUndoError("");
     try {
-      const response = await fetch(
-        `${getApiBaseUrl()}/v1/imports/${importId}/undo`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${session.accessToken}`,
-          },
-          credentials: "include",
-        }
-      );
-
-      if (response.ok) {
-        router.push("/import");
-      } else {
-        setError("Failed to undo import");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Undo failed");
+      await apiCall(`/v1/imports/${importId}/undo`, { method: "POST" });
+      router.push("/import");
+    } catch (reason) {
+      setUndoError(reason instanceof Error ? reason.message : "The import was not undone.");
     } finally {
       setUndoing(false);
     }
   };
 
-  if (loading) return <div className="page-shell">Loading...</div>;
-  if (!imp) return <div className="page-shell">Import not found</div>;
+  const missing = imp ? missingRows(imp) : 0;
+  const back = <Link href="/import" className={buttonClass({ variant: "ghost" })}>Back</Link>;
 
   return (
     <PageShell>
@@ -100,45 +50,60 @@ export default function ImportDetailPage() {
           subtitle="Check this import’s status, preview its transactions, or undo it."
         />
 
-        <div className="card resourceBody">
-          <p className="sectionKicker">Status</p>
-          <h2 className="text-2xl font-bold my-2">
-            {imp.status.toUpperCase()}
-          </h2>
-          <p className="muted">
-            {new Date(imp.createdAt).toLocaleString()}
-          </p>
-        </div>
+        {loading ? (
+          <LoadingSkeleton />
+        ) : notFound ? (
+          <EmptyState title="Import not found" description="It may belong to another sign-in." action={back} />
+        ) : error || !imp ? (
+          <AsyncErrorState title="We could not load this import" description={error ?? "Nothing came back."} onRetry={retry} />
+        ) : (
+          <>
+            <div className="card resourceBody">
+              <p className="sectionKicker">{imp.fileName || "Workbook import"}</p>
+              <h2 className="text-2xl font-bold my-2">{importStatusLabel(imp.status)}</h2>
+              <p className="muted">{new Date(imp.createdAt).toLocaleString()}</p>
+              {imp.error ? <p className="mt-2 text-negative">{imp.error}</p> : null}
+              {missing > 0 ? (
+                <p className="mt-2 text-negative">
+                  {missing} of the {imp.rowCount} rows in this workbook were not recorded. Compare its rows with your
+                  entries, then add what is missing yourself.
+                </p>
+              ) : null}
+            </div>
 
-        {imp.error && (
-          <p className="muted mt-4">
-            Error: {imp.error}
-          </p>
+            <div className="mt-8 flex flex-wrap gap-4">
+              {imp.status === "ready_to_confirm" ? (
+                <Link href={`/import/${importId}/preview`} className={buttonClass()}>
+                  Preview and confirm
+                </Link>
+              ) : null}
+              {missing > 0 ? (
+                <Link href={`/import/${importId}/preview`} className={buttonClass()}>
+                  See the workbook’s rows
+                </Link>
+              ) : null}
+              {imp.status === "confirmed" ? (
+                <Button variant="danger" onClick={() => setAsking(true)}>
+                  Undo import
+                </Button>
+              ) : null}
+              {back}
+            </div>
+          </>
         )}
-
-        {error && <p className="muted mt-4">{error}</p>}
-
-        <div className="mt-8 flex gap-4">
-          {imp.status === "ready_to_confirm" && (
-            <Link href={`/import/${importId}/preview`} className="btn btn-primary">
-              View Preview
-            </Link>
-          )}
-          {imp.status === "confirmed" && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={handleUndo}
-              disabled={undoing}
-            >
-              {undoing ? "Undoing..." : "Undo Import"}
-            </button>
-          )}
-          <Link href="/import" className="btn btn-ghost">
-            Back
-          </Link>
-        </div>
       </section>
+
+      <ConfirmationDialog
+        open={asking}
+        title="Undo this import?"
+        description="Every entry it added is removed, including any you have changed since. Uploading the workbook again would also bring back entries you deleted."
+        confirmLabel={undoing ? "Undoing..." : "Undo import"}
+        destructive
+        pending={undoing}
+        error={undoError}
+        onConfirm={undo}
+        onClose={() => setAsking(false)}
+      />
     </PageShell>
   );
 }

@@ -5,6 +5,11 @@
 - Loans are shown, totalled and repaid in the currency they were borrowed in. Loans in different currencies are no longer added together, on the Loans page, in Reports or in reminders
 - A repayment or further borrowing has to use an account in the loan's own currency; paying a kwacha loan from a dollar account used to count one dollar as one kwacha
 - Between midnight and 02:00 in Zambia, insights, reports and in-app notifications no longer use the previous day, which on the first of a month meant last month's figures
+- Importing a workbook now records every row or none. A row that could not be saved used to be skipped while the import still said it was confirmed. If something is in the way, you are told what, and can fix it and confirm again
+- The import preview shows every row, with totals to check against your workbook, and savings are no longer labelled as expenses
+- An import cannot be undone once an account it used has been closed; that used to give the closed account a hidden balance
+- Changing an account's currency, or closing it, waits for an import still being saved into it
+- Import history points out an older import that left rows behind, and says when it could not be loaded instead of looking empty
 - If an investment cannot be loaded, its page says so and lets you try again, instead of "Asset not found"
 - Recording a past dividend that was reinvested in more shares works again; it was always refused
 - An investment that already has purchases, a payment schedule or valuations cannot be switched to another currency or type; its name and ticker can still be edited
