@@ -113,6 +113,7 @@ type AddEntryDialogProps = {
   initialEntryKind?: EntryKind;
   initialReceivableAccountId?: string;
   initialCounterpartyName?: string;
+  initialDestinationAccountId?: string;
   /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
   tabs?: ReactNode;
   /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
@@ -121,7 +122,7 @@ type AddEntryDialogProps = {
   onTyped?: (typed: boolean) => void;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false, onTyped }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, tabs, aside = false, onTyped }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -241,14 +242,19 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
               : spendableLoadedAccounts
             ).find((account) => account.id === recallAccountForEntryKind(initialEntryKind))
           : undefined;
-        const openingAccount = rememberedForInitialKind ?? defaultSourceAccount;
+        // Money only moves between accounts in one currency, so where it is going
+        // decides where it can come from.
+        const givenDestination = (loadedAccounts ?? []).find((account) => account.id === initialDestinationAccountId);
+        const openingAccount = givenDestination
+          ? [rememberedForInitialKind, ...spendableLoadedAccounts].find((account) => account && account.id !== givenDestination.id && account.currency === givenDestination.currency)
+          : rememberedForInitialKind ?? defaultSourceAccount;
         setFormData({
           transactionDate: localDate(),
           entryKind: initialEntryKind ?? "",
           amount: "",
-          currency: openingAccount?.currency ?? userCurrency,
+          currency: openingAccount?.currency ?? givenDestination?.currency ?? userCurrency,
           accountId: openingAccount?.id ?? "",
-          destinationAccountId: defaultDestinationAccount?.id ?? "",
+          destinationAccountId: givenDestination?.id ?? defaultDestinationAccount?.id ?? "",
           receivableAccountId:
             initialReceivableAccountId
             ?? (loadedAccounts ?? []).find((account) => account.accountType === "receivable")?.id
@@ -295,7 +301,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     return () => {
       ignore = true;
     };
-  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName]);
+  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId]);
 
   useEffect(() => {
     setFormData((current) =>

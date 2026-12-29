@@ -49,7 +49,7 @@ export function PlanSkeleton({ rows = 4 }: { rows?: number }) {
 export function Progress({ done, total, label }: { done: number; total: number; label: string }) {
   return (
     <div className="planProgress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-      <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+      <span style={{ width: `${total ? Math.min(100, Math.max(0, (done / total) * 100)) : 0}%` }} />
     </div>
   );
 }

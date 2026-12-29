@@ -21,6 +21,8 @@ import { usePlan, usePlanChange, usePlanningDay } from "@/lib/use-planning";
 export default function TodayPage() {
   const { data: session } = useSession();
   const { data: plan, error, loading, reload } = usePlan<TodayPlan>("/v1/today");
+  // Money put towards a goal shows on it.
+  useEntriesChanged(reload);
   const { change, error: changeError } = usePlanChange();
   const day = usePlanningDay(plan?.date, reload);
 

@@ -58,6 +58,9 @@ export type Note = {
   updatedAt: string;
 };
 
+/** A savings goal in Money that a goal is paid for with. */
+export type GoalSaving = { id: string; name: string; accountId: string; currency: string; savedMinor: number; targetMinor: number | null };
+
 export type Goal = {
   id: string;
   name: string;
@@ -69,6 +72,8 @@ export type Goal = {
   stepCount: number;
   doneStepCount: number;
   updatedAt: string;
+  /** Missing from an answer saved before the API sent it. */
+  savings?: GoalSaving[];
 };
 
 export type GoalStep = { id: string; title: string; done: boolean };
@@ -121,6 +126,29 @@ export type TodayPlan = {
 export function stepsText({ doneStepCount, stepCount }: Pick<Goal, "doneStepCount" | "stepCount">) {
   if (!stepCount) return "No steps yet";
   return `${doneStepCount} of ${stepCount} ${stepCount === 1 ? "step" : "steps"} done`;
+}
+
+export type GoalMoney = { currency: string; savedMinor: number; /** Null when none of it has a target. */ targetMinor: number | null };
+
+/** What is saved for a goal and what it needs, never adding one currency to another. */
+export function goalMoney({ savings = [] }: Pick<Goal, "savings">): GoalMoney[] {
+  return [...new Set(savings.map((one) => one.currency))].map((currency) => {
+    const same = savings.filter((one) => one.currency === currency);
+    const aimed = same.filter((one) => one.targetMinor);
+    // Beside savings with a target, those without one would make it look closer than it is.
+    const counted = aimed.length ? aimed : same;
+    return {
+      currency,
+      savedMinor: counted.reduce((sum, one) => sum + one.savedMinor, 0),
+      targetMinor: aimed.length ? aimed.reduce((sum, one) => sum + (one.targetMinor ?? 0), 0) : null,
+    };
+  });
+}
+
+/** Whole percent, 100 only once all of it is there. */
+export function percentOf(done: number, total: number) {
+  if (done >= total) return 100;
+  return Math.max(0, Math.min(99, Math.round((done / total) * 100)));
 }
 
 export const STATUS_LABELS: Record<TaskStatus, string> = { todo: "To do", doing: "Doing", done: "Done" };

@@ -2,12 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GoalsPage from "./page";
 
-const mocks = vi.hoisted(() => ({ apiCall: vi.fn() }));
+const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), session: "authenticated" }));
 
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 vi.mock("@/lib/use-user-currency", () => ({ useUserCurrency: () => ({ currency: "ZMW" }) }));
 vi.mock("next-auth/react", () => ({
-  useSession: () => ({ data: { accessToken: "token" }, status: "authenticated" }),
+  useSession: () => ({ data: { accessToken: "token" }, status: mocks.session }),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({
 describe("savings goals", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.session = "authenticated";
     mocks.apiCall.mockImplementation((path: string) => {
       if (path === "/v1/savings-groups") return Promise.resolve([]);
       if (path === "/v1/accounts") return Promise.resolve([]);
@@ -62,5 +63,15 @@ describe("savings goals", () => {
       "/v1/savings-groups",
       expect.objectContaining({ body: expect.objectContaining({ openingContributionMinor: 0 }) }),
     ));
+  });
+
+  it("waits for the sign-in before asking, so no refusal is left on the page", async () => {
+    mocks.session = "loading";
+    const { rerender } = render(<GoalsPage />);
+    expect(mocks.apiCall).not.toHaveBeenCalled();
+
+    mocks.session = "authenticated";
+    rerender(<GoalsPage />);
+    expect(await screen.findByText("No personal goals yet")).toBeInTheDocument();
   });
 });
