@@ -4,7 +4,7 @@
 - Importing a workbook now records every row or none. A row that could not be saved used to be skipped while the import still said it was confirmed. If something is in the way, you are told what, and can fix it and confirm again
 - The import preview shows every row, with totals to check against your workbook, and savings are no longer labelled as expenses
 - An import cannot be undone once an account it used has been closed; that used to give the closed account a hidden balance
-- An account's currency can no longer change while an entry is being saved into it
+- Changing an account's currency, or closing it, waits for an import still being saved into it
 - Import history points out an older import that left rows behind, and says when it could not be loaded instead of looking empty
 - If an investment cannot be loaded, its page says so and lets you try again, instead of "Asset not found"
 - Recording a past dividend that was reinvested in more shares works again; it was always refused

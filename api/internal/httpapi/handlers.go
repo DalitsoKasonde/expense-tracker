@@ -545,10 +545,14 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		TransactionFee       *int64   `json:"transactionFee"`
 		Note                 *string  `json:"note"`
 		Source               string   `json:"source"`
-		ClientID             *string  `json:"clientId"` // For offline sync
-		OriginEventID        *string  `json:"originEventId"`
-		OriginEventType      *string  `json:"originEventType"`
-		HistoricalBackfill   bool     `json:"historicalBackfill"`
+		// Never used. Saved requests are recognised by a hash of this whole
+		// struct, so removing or moving a field makes every retry of an entry
+		// saved before the change look like a different request.
+		ImportID           *string `json:"importId"`
+		ClientID           *string `json:"clientId"` // For offline sync
+		OriginEventID      *string `json:"originEventId"`
+		OriginEventType    *string `json:"originEventType"`
+		HistoricalBackfill bool    `json:"historicalBackfill"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)

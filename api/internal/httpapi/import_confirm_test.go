@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -296,7 +298,19 @@ func TestImportsNamingTheSameCategoriesDoNotBlockEachOther(t *testing.T) {
 }
 
 // The change waits for what is being recorded, then has to see it.
-func TestAnAccountKeepsItsCurrencyWhileMoneyIsBeingRecorded(t *testing.T) {
+func TestAnAccountIsNotEditedOrClosedWhileMoneyIsBeingRecorded(t *testing.T) {
+	for name, request := range map[string]struct {
+		method string
+		body   any
+	}{
+		"currency": {"PATCH", map[string]any{"name": "Airtel", "accountType": "cash", "accountClass": "asset", "currency": "USD"}},
+		"closing":  {"DELETE", nil},
+	} {
+		t.Run(name, func(t *testing.T) { testAccountWaits(t, request.method, request.body) })
+	}
+}
+
+func testAccountWaits(t *testing.T, method string, body any) {
 	l := newLedger(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -313,7 +327,7 @@ func TestAnAccountKeepsItsCurrencyWhileMoneyIsBeingRecorded(t *testing.T) {
 	}
 	status := make(chan int, 1)
 	go func() {
-		status <- l.send("PATCH", "/v1/accounts/"+account, "", map[string]any{"name": "Airtel", "accountType": "cash", "accountClass": "asset", "currency": "USD"}).Code
+		status <- l.send(method, "/v1/accounts/"+account, "", body).Code
 	}()
 	l.waitForBlocked(ctx, entry, 1, nil)
 	if err := entry.Commit(ctx); err != nil {
@@ -374,4 +388,59 @@ func TestEveryClashingCategoryIsNamedAtOnce(t *testing.T) {
 		t.Errorf("after renaming: %d %s", response.Code, response.Body)
 	}
 	l.wantBalance(account, -300)
+}
+
+func TestAnAccountEditIsSaved(t *testing.T) {
+	l := newLedger(t)
+	account := l.account("Airtel", "cash", 0)
+	l.id(l.send("PATCH", "/v1/accounts/"+account, "", map[string]any{
+		"name": "Dollars", "accountType": "bank", "accountClass": "asset", "currency": "USD", "openingBalanceMinor": 700,
+	}), http.StatusOK)
+	var got string
+	if err := l.db.QueryRow(context.Background(), `
+		select concat_ws(' ', name, account_type, currency, opening_balance::bigint) from accounts where id = $1
+	`, account).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "Dollars bank USD 700" {
+		t.Errorf("saved account = %q", got)
+	}
+	if response := l.send("DELETE", "/v1/accounts/"+l.account("Unused", "cash", 0), "", nil); response.Code >= 300 {
+		t.Errorf("delete: %d %s", response.Code, response.Body)
+	}
+	if got := l.named(context.Background(), "accounts"); got != 1 {
+		t.Errorf("accounts = %d, want the unused one gone", got)
+	}
+}
+
+// A phone can retry, after an update, an entry the server saved before it. The
+// text below is what earlier versions hashed, so it must never change.
+func TestAnEntrySavedBeforeAnUpdateIsStillRecognised(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	account := l.account("Airtel", "cash", 0)
+	l.id(l.send("POST", "/v1/transactions", "retry-1", map[string]any{
+		"transactionDate": "2026-12-01", "entryKind": "income_earned", "amount": 100, "currency": "ZMW", "accountId": account,
+		"importId": "00000000-0000-0000-0000-000000000001",
+	}), http.StatusCreated)
+	l.id(l.send("POST", "/v1/transactions", "retry-2", map[string]any{
+		"transactionDate": "2026-12-01", "entryKind": "income_earned", "amount": 100, "currency": "ZMW", "accountId": account,
+	}), http.StatusCreated)
+
+	want := fmt.Sprintf("%x", md5.Sum([]byte(`{"transactionDate":"2026-12-01","entryKind":"income_earned","amount":100,"currency":"ZMW","accountId":"`+account+
+		`","destinationAccountId":null,"categoryId":null,"incomeSourceId":null,"businessId":null,"assetId":null,"loanId":null,"quantity":null,"unitPrice":null,"fees":null,"transactionFee":null,"note":null,"source":"manual","importId":null,"clientId":null,"originEventId":null,"originEventType":null,"historicalBackfill":false}`)))
+	var hash string
+	if err := l.db.QueryRow(ctx, `select request_hash from idempotency_keys where user_id = $1 and key = 'retry-2'`, l.userID).Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	if hash != want {
+		t.Errorf("hash = %s, want %s: retries of entries already saved would be refused", hash, want)
+	}
+	var claimed int
+	if err := l.db.QueryRow(ctx, `select count(*) from transactions where user_id = $1 and import_id is not null`, l.userID).Scan(&claimed); err != nil {
+		t.Fatal(err)
+	}
+	if claimed != 0 {
+		t.Error("an entry claimed to belong to an import")
+	}
 }
