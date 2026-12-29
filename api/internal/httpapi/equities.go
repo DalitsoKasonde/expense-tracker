@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -18,6 +19,10 @@ func (s *Server) getAssetHolding(w http.ResponseWriter, r *http.Request) {
 	}
 
 	holding, err := s.assetLots.GetAssetHolding(r.Context(), claims.UserID, chi.URLParam(r, "id"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "investment not found", http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, "failed to get holding", http.StatusInternalServerError)
 		return

@@ -161,16 +161,26 @@ func (s *AssetLotStore) GetHolding(ctx context.Context, userID, assetID string) 
 	if err != nil {
 		return nil, err
 	}
+	return holdingSummary(holding), nil
+}
+
+func holdingSummary(holding AssetHolding) map[string]interface{} {
 	return map[string]interface{}{
 		"quantity":      holding.Quantity,
 		"totalCost":     holding.TotalCost,
 		"avgCostBasis":  holding.AverageCostBasis,
 		"unrealizedPnl": holding.UnrealizedPnL,
 		"currentValue":  holding.CurrentValueMinor,
-	}, nil
+	}
 }
 
 func (s *AssetLotStore) GetAssetHolding(ctx context.Context, userID, assetID string) (AssetHolding, error) {
+	return s.assetHolding(ctx, userID, assetID, func(currency string) (map[string]HoldingHistory, error) {
+		return LoadHoldingHistories(ctx, s.db, userID, currency, assetID)
+	})
+}
+
+func (s *AssetLotStore) assetHolding(ctx context.Context, userID, assetID string, load func(currency string) (map[string]HoldingHistory, error)) (AssetHolding, error) {
 	var holding AssetHolding
 	holding.AssetID = assetID
 
@@ -189,22 +199,23 @@ func (s *AssetLotStore) GetAssetHolding(ctx context.Context, userID, assetID str
 		holding.AverageCostBasis = int64(math.Round(float64(holding.TotalCost) / holding.Quantity))
 	}
 
-	if err := s.db.QueryRow(ctx, `
-		select coalesce(
-			(
-				select current_value_minor
-				from asset_valuations
-				where asset_id = $1
-				order by valuation_date desc, created_at desc
-				limit 1
-			),
-			$2
-		)::bigint
-	`, assetID, holding.TotalCost).Scan(&holding.CurrentValueMinor); err != nil {
+	var currency string
+	if err := s.db.QueryRow(ctx, `select id::text, currency from assets where id = $1 and user_id = $2`, assetID, userID).Scan(&assetID, &currency); err != nil {
+		return holding, normalizeWriteError(err)
+	}
+	histories, err := load(currency)
+	if err != nil {
 		return holding, err
 	}
+	// Everything recorded, even for a day still to come, because the quantity and
+	// cost beside it are of everything recorded too.
+	holding.CurrentValueMinor = histories[assetID].ValueOn("9999-12-31")
 
-	holding.UnrealizedPnL = holding.CurrentValueMinor - holding.TotalCost
+	// A bond has no lots, so its cost comes from the same history as its value.
+	// Once repaid it has neither: the principal came back, it was not lost.
+	if histories[assetID].redeemedOn == "" {
+		holding.UnrealizedPnL = holding.CurrentValueMinor - histories[assetID].CostOn("9999-12-31")
+	}
 	lots, err := s.ListByAsset(ctx, userID, assetID)
 	if err != nil {
 		return holding, err
@@ -225,6 +236,18 @@ func (s *AssetLotStore) ListAllHoldings(ctx context.Context, userID string) ([]m
 	}
 	defer rows.Close()
 
+	// Read once for each currency, not once for each investment.
+	loaded := map[string]map[string]HoldingHistory{}
+	load := func(currency string) (map[string]HoldingHistory, error) {
+		if histories, ok := loaded[currency]; ok {
+			return histories, nil
+		}
+		histories, err := LoadHoldingHistories(ctx, s.db, userID, currency, "")
+		if err == nil {
+			loaded[currency] = histories
+		}
+		return histories, err
+	}
 	holdings := make([]map[string]interface{}, 0)
 	for rows.Next() {
 		var assetID string
@@ -232,11 +255,12 @@ func (s *AssetLotStore) ListAllHoldings(ctx context.Context, userID string) ([]m
 			return nil, err
 		}
 
-		holding, err := s.GetHolding(ctx, userID, assetID)
+		detail, err := s.assetHolding(ctx, userID, assetID, load)
 		if err != nil {
 			continue
 		}
 
+		holding := holdingSummary(detail)
 		holding["assetId"] = assetID
 		holdings = append(holdings, holding)
 	}

@@ -198,7 +198,11 @@ func (s *Server) insightSummaryAsOf(ctx context.Context, userID, currency string
 	} else {
 		// December is in last year's figures. Read as zero, January would report
 		// everything the person owns as this month's gain.
-		previousNetWorth, err = s.netWorthAsOf(ctx, userID, currency, time.Date(asOf.Year(), time.January, 0, 23, 59, 59, 0, time.UTC))
+		holdings, err := store.LoadHoldingHistories(ctx, s.db, userID, currency, "")
+		if err != nil {
+			return insightSummaryResponse{}, err
+		}
+		previousNetWorth, err = s.netWorthAsOf(ctx, userID, currency, time.Date(asOf.Year(), time.January, 0, 23, 59, 59, 0, time.UTC), holdings)
 		if err != nil {
 			return insightSummaryResponse{}, err
 		}
@@ -375,6 +379,10 @@ func (s *Server) monthlyInsights(ctx context.Context, userID, currency string, y
 		return nil, monthlyInsight{}, err
 	}
 
+	holdings, err := store.LoadHoldingHistories(ctx, s.db, userID, currency, "")
+	if err != nil {
+		return nil, monthlyInsight{}, err
+	}
 	ytd := monthlyInsight{MonthLabel: "YTD"}
 	for i := range data {
 		monthEnd := time.Date(year, time.Month(i+2), 0, 23, 59, 59, 0, time.UTC)
@@ -391,7 +399,7 @@ func (s *Server) monthlyInsights(ctx context.Context, userID, currency string, y
 		if err != nil {
 			return nil, monthlyInsight{}, err
 		}
-		data[i].NetWorth, err = s.netWorthAsOf(ctx, userID, currency, monthEnd)
+		data[i].NetWorth, err = s.netWorthAsOf(ctx, userID, currency, monthEnd, holdings)
 		if err != nil {
 			return nil, monthlyInsight{}, err
 		}
@@ -431,36 +439,15 @@ func (s *Server) liquidCashBalanceAsOf(ctx context.Context, userID, currency str
 	return s.accountBalanceAsOf(ctx, userID, currency, asOf, true)
 }
 
-func (s *Server) netWorthAsOf(ctx context.Context, userID, currency string, asOf time.Time) (int64, error) {
-	accountBalance, err := s.accountBalanceAsOf(ctx, userID, currency, asOf, false)
+func (s *Server) netWorthAsOf(ctx context.Context, userID, currency string, asOf time.Time, holdings map[string]store.HoldingHistory) (int64, error) {
+	netWorth, err := s.accountBalanceAsOf(ctx, userID, currency, asOf, false)
 	if err != nil {
 		return 0, err
 	}
-
-	var investmentValue int64
-	if err := s.db.QueryRow(ctx, `
-		select coalesce(sum(coalesce(latest.current_value_minor, lots.total_cost_minor, 0)), 0)::bigint
-		from assets a
-		left join lateral (
-			select coalesce(sum(round(total_cost::numeric * remaining_quantity / nullif(quantity, 0))), 0)::bigint as total_cost_minor
-			from asset_lots
-			where user_id = $1 and asset_id = a.id
-		) lots on true
-		left join lateral (
-			select current_value_minor
-			from asset_valuations
-			where asset_id = a.id
-			  and currency = $2
-			  and valuation_date <= $3
-			order by valuation_date desc, created_at desc
-			limit 1
-		) latest on true
-		where a.user_id = $1 and a.currency = $2
-	`, userID, currency, asOf.Format("2006-01-02")).Scan(&investmentValue); err != nil {
-		return 0, err
+	for _, holding := range holdings {
+		netWorth += holding.ValueOn(asOf.Format("2006-01-02"))
 	}
-
-	return accountBalance + investmentValue, nil
+	return netWorth, nil
 }
 
 func (s *Server) accountBalanceAsOf(ctx context.Context, userID, currency string, asOf time.Time, liquidOnly bool) (int64, error) {
@@ -499,9 +486,10 @@ func (s *Server) accountBalanceAsOf(ctx context.Context, userID, currency string
 				and t.deleted_at is null
 				and t.currency = a.currency
 				and (t.account_id = a.id or t.destination_account_id = a.id)
-				and t.transaction_date <= $3
+				and t.transaction_date <= $3::date
 			where a.user_id = $1
-			  and a.archived_at is null
+			  -- An account closed since still held money on the day.
+			  and (a.archived_at is null or (a.archived_at at time zone 'Africa/Lusaka')::date > $3::date)
 			  and a.currency = $2
 			  `+liquidClause+`
 			group by a.id, a.account_class, a.opening_balance

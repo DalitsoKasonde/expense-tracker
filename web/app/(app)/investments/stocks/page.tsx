@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Breadcrumbs, EmptyState, LoadingSkeleton, Money, PageHeader, PageShell, SummaryMetric } from "@/components/ui";
 import { useApiCall } from "@/lib/client-api";
+import { useEntriesChanged } from "@/lib/entries-bus";
 import { formatMoney } from "@/lib/format-money";
 import type { MarketStock, MarketStockDirectory } from "@/lib/market-data";
 import { gainPercent } from "@/lib/portfolio-holdings";
@@ -70,6 +71,14 @@ export default function StocksDashboardPage() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
+  // A price is multiplied by the shares held, so a purchase added from the menu
+  // has to be counted before the next one is fetched.
+  const [entriesVersion, setEntriesVersion] = useState(0);
+  useEntriesChanged(() => {
+    setEntriesVersion((version) => version + 1);
+    reload();
+  });
+
   useEffect(() => {
     let ignore = false;
     void apiCall<Holding[]>("/v1/investments/holdings")
@@ -80,7 +89,7 @@ export default function StocksDashboardPage() {
     return () => {
       ignore = true;
     };
-  }, [apiCall]);
+  }, [apiCall, entriesVersion]);
 
   useEffect(() => {
     let ignore = false;
