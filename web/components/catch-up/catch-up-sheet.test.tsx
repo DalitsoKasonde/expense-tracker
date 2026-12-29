@@ -18,7 +18,7 @@ vi.mock("@/lib/client-api", () => ({
 }));
 
 function installStorage() {
-  const store = new Map<string, string>();
+  const store = new Map<string, string>([["expenses.deviceUser", "me"]]);
   Object.defineProperty(window, "localStorage", {
     configurable: true,
     value: {

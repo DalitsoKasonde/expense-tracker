@@ -5,6 +5,10 @@
 - Recording a past dividend that was reinvested in more shares works again; it was always refused
 - An investment that already has purchases, a payment schedule or valuations cannot be switched to another currency or type; its name and ticker can still be edited
 - Sales, dividends and valuations have to be in the investment's own currency and paid into an open account in that currency; anything else was saved but counted towards no balance
+- Signing out now removes your saved figures, saved pages and unfinished typing from the device, so the next person to use it cannot find them. If the device is yours alone, turn on "Trust this device" in Settings › Preferences to keep your figures and typing for your next sign-in. Entries still waiting to upload are always kept, under your name
+- If your sign-in runs out, saved figures are removed from a device you have not trusted. Unfinished typing waits for you, and nobody else can see it
+- Signing out without a connection works: the app closes straight away and finishes signing you out when it reconnects
+- Figures shown from the copy on your device, such as when you are offline, now say when they were saved
 - When a bond matures, its principal is no longer added to your account by itself. Home reminds you, and you confirm it from the bond with the date it arrived and the account it went into, the same way you confirm coupons. It used to be credited on the maturity date whether or not the bank had paid, and could be credited twice
 - An entry made offline that the server will not accept is no longer thrown away in silence: it stays on your device with the reason, and you can correct it, try again or discard it
 - Entries made offline cannot be recorded twice when the connection drops part-way through saving, or when the app is open in two tabs, and your balances and lists refresh once they have been uploaded

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useApiCall } from "@/lib/client-api";
-import { reloadPage } from "@/lib/reload-page";
+import { reloadPage } from "@/lib/page-navigation";
 import { useUnifiedDashboard } from "./use-unified-dashboard";
 
 /**

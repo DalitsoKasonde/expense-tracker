@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { QueuedEntriesDialog } from "@/components/offline/queued-entries-dialog";
 import { getApiBaseUrl } from "@/lib/client-api";
 import { notifyEntriesChanged, useEntriesChanged } from "@/lib/entries-bus";
 import { belongsTo, getPendingTransactions, type PendingTransaction } from "@/lib/offline-db";
 import { uploadPendingEntries } from "@/lib/offline-sync";
+import { clearSavedFigures, oldestSavedFigures, useOldestSavedFigures } from "@/lib/saved-figures";
 
 const POLL_MS = 5_000;
 // After an expired sign-in, a rate limit or a server that is down, asking again
@@ -15,6 +17,11 @@ const PAUSE_MS = 60_000;
 
 function entries(count: number) {
   return `${count} ${count === 1 ? "entry" : "entries"}`;
+}
+
+function savedLabel(timestamp: number) {
+  const when = new Date(timestamp).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `Showing figures saved ${when}`;
 }
 
 export function SyncStatus() {
@@ -27,6 +34,12 @@ export function SyncStatus() {
   const [reviewing, setReviewing] = useState(false);
   const syncInProgress = useRef(false);
   const pausedUntil = useRef(0);
+  const wasUnreachable = useRef(false);
+  const savedFiguresAt = useOldestSavedFigures();
+  const pathname = usePathname();
+
+  // The next page asks for its own figures and says so if they are saved ones.
+  useEffect(() => clearSavedFigures(), [pathname]);
 
   const checkAndSync = useCallback(async () => {
     if (!token || !userId || document.visibilityState !== "visible") return;
@@ -36,6 +49,7 @@ export function SyncStatus() {
 
     if (!navigator.onLine) {
       setOnline(false);
+      wasUnreachable.current = true;
       return;
     }
 
@@ -47,8 +61,13 @@ export function SyncStatus() {
       });
       if (!response.ok) return;
       setOnline(true);
+      // Ask once for current figures. Anything that does not reload keeps its
+      // "saved" label, so nothing old is passed off as new.
+      if (wasUnreachable.current && oldestSavedFigures() !== null) notifyEntriesChanged();
+      wasUnreachable.current = false;
     } catch {
       setOnline(false);
+      wasUnreachable.current = true;
       return;
     }
 
@@ -93,7 +112,17 @@ export function SyncStatus() {
 
   useEntriesChanged(checkAndSync);
 
-  if (!token || !userId) return null;
+  // Shown without a session too: the app opened offline has none, and that is
+  // when every figure on screen is a saved one.
+  const savedNotice = savedFiguresAt === null ? null : (
+    <div role="status" className="rounded-md border border-warning/30 bg-warning-soft px-4 py-2 text-sm font-semibold text-warning shadow-md">
+      {savedLabel(savedFiguresAt)}
+    </div>
+  );
+
+  if (!token || !userId) {
+    return savedNotice ? <div className="fixed right-4 top-4 z-50 print:hidden">{savedNotice}</div> : null;
+  }
 
   const waiting = queue.filter((item) => belongsTo(item, userId) && !item.rejection).length;
   const rejected = queue.filter((item) => belongsTo(item, userId) && item.rejection);
@@ -111,11 +140,12 @@ export function SyncStatus() {
 
   return (
     <>
-      {message || needsAttention ? (
+      {message || needsAttention || savedNotice ? (
         <div className="fixed right-4 top-4 z-50 grid justify-items-end gap-2 print:hidden">
           {message ? (
             <div role="status" className={`rounded-md border px-4 py-2 text-sm font-semibold shadow-md ${tone}`}>{message}</div>
           ) : null}
+          {savedNotice}
           {needsAttention ? (
             <button
               type="button"

@@ -6,7 +6,7 @@ const apiCall = vi.hoisted(() => vi.fn());
 const preference = vi.hoisted(() => ({ currency: "ZMW", loading: false }));
 const session = vi.hoisted(() => ({ data: { accessToken: "t" } as { accessToken: string } | null, status: "authenticated" }));
 const reloadPage = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/reload-page", () => ({ reloadPage }));
+vi.mock("@/lib/page-navigation", () => ({ reloadPage }));
 vi.mock("next-auth/react", () => ({ useSession: () => session }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => apiCall }));
 vi.mock("./use-user-currency", () => ({ useUserCurrency: () => preference }));

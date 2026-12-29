@@ -21,25 +21,30 @@ export function primeUserCurrency(currency?: string | null) {
   cachedCurrency = normalizeCurrency(currency);
 }
 
+/** For when someone else signs in without a page load in between. */
+export function forgetUserCurrency() {
+  cachedCurrency = null;
+  currencyRequest = null;
+}
+
 async function resolveUserCurrency(fetcher: <T>(path: string) => Promise<T>) {
   if (cachedCurrency) {
     return cachedCurrency;
   }
 
   if (!currencyRequest) {
-    currencyRequest = fetcher<UserPreferences>("/v1/user/preferences")
-      .then((prefs) => {
-        const nextCurrency = normalizeCurrency(prefs?.defaultCurrency);
-        cachedCurrency = nextCurrency;
+    const request: Promise<string> = fetcher<UserPreferences>("/v1/user/preferences")
+      .then((prefs) => normalizeCurrency(prefs?.defaultCurrency))
+      .catch(() => FALLBACK_CURRENCY)
+      .then((nextCurrency) => {
+        // Forgotten while in flight: the answer is the previous person's.
+        if (currencyRequest === request) {
+          cachedCurrency = nextCurrency;
+          currencyRequest = null;
+        }
         return nextCurrency;
-      })
-      .catch(() => {
-        cachedCurrency = FALLBACK_CURRENCY;
-        return FALLBACK_CURRENCY;
-      })
-      .finally(() => {
-        currencyRequest = null;
       });
+    currencyRequest = request;
   }
 
   return currencyRequest;

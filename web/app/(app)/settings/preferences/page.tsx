@@ -6,6 +6,7 @@ import { supportedCurrencies } from "@/lib/currencies";
 import { applyColorScheme, applyTheme } from "@/components/preference-theme-sync";
 import { primeUserCurrency } from "@/lib/use-user-currency";
 import type { ColorScheme } from "@/lib/theme";
+import { DeviceTrust } from "@/components/settings/device-trust";
 import { EmailNotifications, type DigestFrequency } from "@/components/settings/email-notifications";
 
 type UserPreferences = {
@@ -194,6 +195,8 @@ export default function PreferencesSettingsPage() {
         disabled={loading}
         onChange={(next) => setForm((current) => ({ ...current, ...next }))}
       />
+
+      <DeviceTrust />
     </section>
   );
 }
