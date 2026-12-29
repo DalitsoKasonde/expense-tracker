@@ -212,6 +212,7 @@ func (s *Server) registerRoutes(router chi.Router) {
 		protected.Delete("/v1/businesses/{id}", s.deleteBusiness)
 
 		// Transactions
+		protected.Get("/v1/activity", s.searchActivity)
 		protected.Get("/v1/transactions", s.listTransactions)
 		protected.Post("/v1/transactions", s.createTransaction)
 		protected.Patch("/v1/transactions/{id}", s.updateTransaction)

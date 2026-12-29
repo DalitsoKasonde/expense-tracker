@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Activity searches your whole history. It used to look only through your latest 100 entries, so an older one seemed not to exist. It says how many entries match, shows more when you ask, and finds entries by category name too
+- Searching Activity while offline says that only the entries saved on your device were searched
 - Home shows free cash flow and alerts in your own default currency. They were always worked out from kwacha, whatever currency they were labelled with
 - Loans are shown, totalled and repaid in the currency they were borrowed in. Loans in different currencies are no longer added together, on the Loans page, in Reports or in reminders
 - A repayment or further borrowing has to use an account in the loan's own currency; paying a kwacha loan from a dollar account used to count one dollar as one kwacha
