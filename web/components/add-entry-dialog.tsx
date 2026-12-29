@@ -105,6 +105,8 @@ type AddEntryDialogProps = {
   open: boolean;
   onClose: () => void;
   onSaved?: (entry: SavedEntry) => void;
+  /** Called in place of `onClose` when it closes because the entry is recorded. */
+  onFinished?: () => void;
   // Opening straight onto a kind (and, for lending, the person it concerns) is
   // what lets a row action mean one click instead of re-picking what the row
   // already says. Omitted, the dialog still opens on the kind picker.
@@ -117,7 +119,7 @@ type AddEntryDialogProps = {
   aside?: boolean;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, tabs, aside = false }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -834,7 +836,7 @@ export function AddEntryDialog({ open, onClose, onSaved, initialEntryKind, initi
         document.getElementById("amount")?.focus();
         return;
       }
-      onClose();
+      (onFinished ?? onClose)();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Error creating entry");
     } finally {

@@ -37,7 +37,7 @@ export function useSavedWords<T>({ draftId, path, record, wordsOf, adopt }: {
     try {
       saved = await apiCall<T>(path, { method: "PATCH", body: { ...fields, typedOver } });
     } catch (error) {
-      if (!(error instanceof ApiRequestError)) unanswered.current = { ...before, ...fields };
+      if (!(error instanceof ApiRequestError) || error.status >= 500) unanswered.current = { ...before, ...fields };
       if (!(error instanceof ApiRequestError) || error.status !== 409) throw error;
       const theirs = await apiCall<T>(path, { keepCopy: false });
       const now = wordsOf(theirs);

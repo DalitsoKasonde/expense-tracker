@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectPage from "@/app/(app)/projects/[id]/page";
 import ProjectsPage from "@/app/(app)/projects/page";
@@ -9,13 +9,16 @@ import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { ApiRequestError } from "@/lib/api-error";
 import { planningDate, type Project, type Task } from "@/lib/planning";
 
-const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), path: "/today", query: "", router: { push: vi.fn(), replace: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), path: "/today", query: "", entry: { open: false, onFinished: () => {} }, router: { push: vi.fn(), replace: vi.fn() } }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { accessToken: "t", user: { id: "me", name: "Dalitso K" } }, status: "authenticated" }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => mocks.path, useRouter: () => mocks.router, useParams: () => ({ id: "x1" }), useSearchParams: () => new URLSearchParams(mocks.query) }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 vi.mock("@/lib/use-unified-dashboard", () => ({ useUnifiedDashboard: () => ({ data: { cashBalance: 1_248_000, expenseToday: 18_500, currency: "ZMW", lastEntryDate: null }, loading: false, error: null, reload: () => {} }) }));
 // The entry form has tests of its own; what matters here is when it is open.
-vi.mock("@/components/add-entry-dialog", () => ({ AddEntryDialog: ({ open, aside, tabs }: { open: boolean; aside?: boolean; tabs: React.ReactNode }) => (open && !aside ? <div data-testid="expense">{tabs}</div> : null) }));
+vi.mock("@/components/add-entry-dialog", () => ({ AddEntryDialog: ({ open, aside, tabs, onFinished }: { open: boolean; aside?: boolean; tabs: React.ReactNode; onFinished: () => void }) => {
+  mocks.entry = { open, onFinished };
+  return open && !aside ? <div data-testid="expense">{tabs}</div> : null;
+} }));
 
 const today = planningDate();
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
@@ -186,6 +189,39 @@ describe("Add", () => {
     await waitFor(() => expect(writes()).toHaveLength(2));
     const keys = mocks.apiCall.mock.calls.filter(([, call]) => call?.method).map(([, call]) => call.headers["X-Idempotency-Key"]);
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("finishes only the form that was saved when another is being typed in", async () => {
+    render(<QuickAddButton className="" label="Add">+</QuickAddButton>);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const expenseSaved = mocks.entry.onFinished;
+    fireEvent.click(screen.getByRole("button", { name: "Task" }));
+    fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Buy ink" } });
+    // The slow expense lands: emptied, or pressing Save again would record it twice.
+    expect(mocks.entry.open).toBe(true);
+    act(() => expenseSaved());
+    expect(mocks.entry.open).toBe(false);
+    expect(screen.getByLabelText("Task")).toHaveValue("Buy ink");
+
+    let answer = () => {};
+    mocks.apiCall.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve({}); }));
+    fireEvent.click(screen.getByRole("button", { name: "Save task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Rail" } });
+    await act(async () => answer());
+    expect(screen.getByLabelText("Note")).toHaveValue("Rail");
+    expect(screen.queryByLabelText("Task")).not.toBeInTheDocument();
+  });
+
+  it("is not closed by a save from the last time it was open", () => {
+    render(<QuickAddButton className="" label="Add">+</QuickAddButton>);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const expenseSaved = mocks.entry.onFinished;
+    fireEvent.click(screen.getByRole("button", { name: "Task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    act(() => expenseSaved());
+    expect(screen.getByTestId("expense")).toBeInTheDocument();
   });
 
   it("keeps what was typed while another tab is looked at", async () => {

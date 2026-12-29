@@ -41,7 +41,13 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   const [tab, setTab] = useState<QuickAddTab | null>(null);
   // A form stays as it was left while another tab is looked at, until Add closes.
   const [visited, setVisited] = useState<QuickAddTab[]>([]);
-  const show = (next: QuickAddTab) => { setTab(next); setVisited((now) => (tab ? [...now, next] : [next])); };
+  // Which opening of Add this is, for a save that is answered after it was closed.
+  const opening = useRef(0);
+  const show = (next: QuickAddTab) => {
+    if (!tab) opening.current++;
+    setTab(next);
+    setVisited((now) => (tab ? [...now, next] : [next]));
+  };
   const kept = (form: QuickAddTab) => tab !== null && visited.includes(form);
   const { message, setMessage, dismiss, confirm } = useSavedMessage();
   const onToday = usePathname() === "/today";
@@ -49,6 +55,15 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
   // Changing tab closes one dialog to open another. The browser reports that
   // close too, and only one from the tab still showing means "I am finished".
   const close = (from: QuickAddTab[]) => () => setTab((now) => (now && from.includes(now) ? null : now));
+
+  // A saved form is always emptied, so it cannot be saved twice. Add closes only
+  // if that form is the one showing: another may be half typed.
+  const thisOpening = opening.current;
+  const finish = (form: QuickAddTab) => {
+    if (opening.current !== thisOpening) return;
+    setVisited((now) => now.filter((other) => other !== form));
+    setTab((now) => (now === form ? null : now));
+  };
 
   return (
     <>
@@ -60,14 +75,15 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
         aside={tab !== "expense"}
         onClose={close(["expense"])}
         onSaved={(entry) => void confirm(entry)}
+        onFinished={() => finish("expense")}
         initialEntryKind="expense_living"
         tabs={tabs}
       />
       <DialogBase open={tab === "task" || tab === "note"} title="Add" onClose={close(["task", "note"])}>
         <div className="grid gap-5">
           {tabs}
-          {kept("task") ? <TaskForm showing={tab === "task"} projectId={projectId} forToday={forToday ?? onToday} onCancel={close(["task"])} onSaved={() => { setTab(null); setMessage("Task saved."); }} /> : null}
-          {kept("note") ? <NoteForm showing={tab === "note"} projectId={projectId} onCancel={close(["note"])} onSaved={() => { setTab(null); setMessage("Note saved."); }} /> : null}
+          {kept("task") ? <TaskForm showing={tab === "task"} projectId={projectId} forToday={forToday ?? onToday} onCancel={close(["task"])} onSaved={() => { finish("task"); setMessage("Task saved."); }} /> : null}
+          {kept("note") ? <NoteForm showing={tab === "note"} projectId={projectId} onCancel={close(["note"])} onSaved={() => { finish("note"); setMessage("Note saved."); }} /> : null}
         </div>
       </DialogBase>
       <SavedToast message={message} onDismiss={dismiss} />

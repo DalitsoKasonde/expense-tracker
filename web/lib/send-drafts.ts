@@ -1,4 +1,6 @@
 import { ApiRequestError } from "./api-error";
+import { deviceUser } from "./device-user";
+import { newIdempotencyKey } from "./idempotency";
 import { allDrafts, isDraftHeld, NEW_NOTE, readDraft, writeDraft, type Draft, type Words } from "./plan-drafts";
 import type { Note, Task } from "./planning";
 
@@ -21,9 +23,20 @@ export const hasDraftsToSend = () => Object.entries(allDrafts()).some(([id, draf
  * Never replaces what another device wrote. A draft in the way of that is
  * marked for the person to decide, and so is one the server refuses. Returns
  * whether anything was saved.
+ *
+ * `owner` is whose account `call` saves to. The drafts are those of whoever the
+ * device belongs to, and a tab that slept through a change of person would
+ * otherwise put one person's words in another's account.
  */
-export async function sendDrafts(call: Call, now = Date.now()): Promise<boolean> {
+export async function sendDrafts(ask: Call, owner: string, now = Date.now()): Promise<boolean> {
+  const theirs = () => { if (deviceUser() !== owner) throw new Error("The device has changed hands."); };
+  const call: Call = async (path, options) => {
+    theirs();
+    // Whether it answers or refuses, nothing may be written down for somebody else.
+    try { return await ask(path, options); } finally { theirs(); }
+  };
   let saved = false;
+  if (deviceUser() !== owner) return saved;
   for (const [id, draft] of Object.entries(allDrafts())) {
     if (!waiting(id, draft, now)) continue;
     try {
@@ -55,7 +68,7 @@ async function send(call: Call, id: string, draft: Draft): Promise<void> {
     // Deleted on another device. A task goes with its words; a note was words.
     if (error.status === 404 && kind === "task") return settle(id, draft, null);
     if (error.status === 404) {
-      writeDraft(`${NEW_NOTE}${thing}`, { fields: draft.fields, at: draft.at });
+      writeDraft(`${NEW_NOTE}${newIdempotencyKey()}`, { fields: draft.fields, at: draft.at });
       return settle(id, draft, null);
     }
     // Refused as out of date because it had been saved, and the answer lost.
@@ -70,7 +83,15 @@ async function sendNewNote(call: Call, id: string, draft: Draft) {
   const first = draft.first ?? { ...words, projectId: draft.projectId ?? "" };
   const kept = { ...draft, first };
   writeDraft(id, kept);
-  const note = await call<Note>("/v1/notes", { method: "POST", body: first, headers: { "X-Idempotency-Key": id.slice(NEW_NOTE.length) } });
+  let note: Note;
+  try {
+    note = await call<Note>("/v1/notes", { method: "POST", body: first, headers: { "X-Idempotency-Key": id.slice(NEW_NOTE.length) } });
+  } catch (error) {
+    if (!(error instanceof ApiRequestError) || error.status !== 409) throw error;
+    // The key belongs to a note that said something else, so this is another one.
+    writeDraft(`${NEW_NOTE}${newIdempotencyKey()}`, { fields: words, projectId: draft.projectId ?? first.projectId, at: draft.at });
+    return settle(id, kept, null);
+  }
   const filedAs = draft.projectId ?? first.projectId;
   if (filedAs !== first.projectId) {
     await call(`/v1/notes/${note.id}`, { method: "PATCH", body: { projectId: filedAs } }).catch((error: unknown) => {

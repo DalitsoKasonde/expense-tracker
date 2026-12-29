@@ -45,13 +45,15 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
   const filing = usePlanChange();
   const copying = usePlanChange();
   const removal = usePlanChange();
-  const copyKey = useRef(newIdempotencyKey());
+  // Like a new note's first save: repeated as it was until it is answered.
+  const copy = useRef<{ key: string; body: Words & { projectId: string } } | null>(null);
 
   // What the next save needs, read when it runs and not when it was typed.
   const saved = useRef<Note | null>(note);
   saved.current = note;
   const version = useRef(0);
   const noteId = useRef(id ?? "");
+  const key = useRef(newKey);
   // The first save of a new note, repeated word for word until it is answered:
   // that is how the server knows a lost answer from a second note.
   const first = useRef<(Words & { projectId: string }) | null>(null);
@@ -70,7 +72,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
       adopt(await apiCall<Note>(`/v1/notes/${noteId.current}`, { method: "PATCH", body: { ...fields, version: version.current } }));
       unanswered.current = null;
     } catch (error) {
-      if (!(error instanceof ApiRequestError)) unanswered.current = words;
+      if (!(error instanceof ApiRequestError) || error.status >= 500) unanswered.current = words;
       if (!(error instanceof ApiRequestError) || error.status !== 409) throw error;
       const theirs = await apiCall<Note>(`/v1/notes/${noteId.current}`, { keepCopy: false });
       // The other device was this one: the save worked and its answer was lost.
@@ -104,12 +106,19 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
       let created: Note;
       try {
         created = await apiCall<Note>("/v1/notes", {
-          method: "POST", body: first.current, headers: { "X-Idempotency-Key": newKey },
+          method: "POST", body: first.current, headers: { "X-Idempotency-Key": key.current },
         });
       } catch (error) {
         // Refused, so nothing was saved and the next try may say something else.
         // Not signed in, too many tries and still busy say nothing about an earlier one.
-        if (error instanceof ApiRequestError && error.status < 500 && ![401, 409, 429].includes(error.status)) first.current = null;
+        if (error instanceof ApiRequestError && error.status < 500 && ![401, 429].includes(error.status)) first.current = null;
+        if (error instanceof ApiRequestError && error.status === 409) {
+          // The key belongs to a note that said something else, so this is another one.
+          writeDraft(`${NEW_NOTE}${key.current}`, null);
+          key.current = newIdempotencyKey();
+          typing.keep();
+          return save(fields);
+        }
         throw error;
       }
       const sent = first.current;
@@ -120,7 +129,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
       if (!sameWords(created, sent)) version.current = 1;
       // From here on, what is unsaved is kept under the note's own name.
       typing.keep();
-      writeDraft(`${NEW_NOTE}${newKey}`, null);
+      writeDraft(`${NEW_NOTE}${key.current}`, null);
       if (!sameWords(created, words)) await update(words, words);
       // Filed somewhere else while the first save was on its way.
       if (filedAs !== sent.projectId) await file({ projectId: filedAs });
@@ -130,7 +139,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
   }
 
   const isNew = !note?.id;
-  const typing = useAutosave(() => (noteId.current ? `note:${noteId.current}` : `${NEW_NOTE}${newKey}`), save, {
+  const typing = useAutosave(() => (noteId.current ? `note:${noteId.current}` : `${NEW_NOTE}${key.current}`), save, {
     extra: () => (noteId.current ? { version: version.current } : { first: first.current ?? undefined, projectId: saved.current?.projectId ?? "" }),
     paused: conflict !== null,
   });
@@ -199,9 +208,15 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
           error={copying.error}
           onKeepBoth={async () => {
             const title = mine.title.trim() ? `${mine.title.trim().slice(0, 290)} (copy)` : "";
-            const { saved: kept } = await copying.change("/v1/notes", { method: "POST", key: copyKey.current, body: { title, body: mine.body, projectId: note.projectId ?? "" } });
-            if (!kept) return;
-            copyKey.current = newIdempotencyKey();
+            const words = { title, body: mine.body };
+            copy.current ??= { key: newIdempotencyKey(), body: { ...words, projectId: note.projectId ?? "" } };
+            const made = await copying.change<Note>("/v1/notes", { method: "POST", ...copy.current });
+            if (!made.saved) return;
+            if (!sameWords(copy.current.body, words)) {
+              const { saved: caughtUp } = await copying.change(`/v1/notes/${made.result.id}`, { method: "PATCH", body: { ...words, version: made.result.version } });
+              if (!caughtUp) return;
+            }
+            copy.current = null;
             typing.discard();
             adopt(conflict);
             setConflict(null);

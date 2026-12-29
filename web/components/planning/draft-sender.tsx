@@ -18,16 +18,17 @@ function stuckDraft(): string | null {
 
 /** Sends words left waiting on this device, and says when one needs the person. */
 export function DraftSender() {
-  const { status } = useSession();
+  const { data: session } = useSession();
+  const userId = session?.user?.id;
   const apiCall = useApiCall();
   const pathname = usePathname();
   const busy = useRef(false);
   const [stuck, setStuck] = useState<string | null>(null);
 
   const run = useCallback(async () => {
-    if (status !== "authenticated" || busy.current || !navigator.onLine || document.visibilityState !== "visible" || !hasDraftsToSend()) return;
+    if (!userId || busy.current || !navigator.onLine || document.visibilityState !== "visible" || !hasDraftsToSend()) return;
     busy.current = true;
-    const work = async () => { if (await sendDrafts(apiCall)) notifyPlanningChanged(); };
+    const work = async () => { if (await sendDrafts(apiCall, userId)) notifyPlanningChanged(); };
     try {
       // One tab at a time, where the browser can arrange it. Two would only
       // repeat each other: everything sent can safely be sent twice.
@@ -36,7 +37,7 @@ export function DraftSender() {
     } finally {
       busy.current = false;
     }
-  }, [apiCall, status]);
+  }, [apiCall, userId]);
 
   useEffect(() => {
     const look = () => setStuck(stuckDraft());

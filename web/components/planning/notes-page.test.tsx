@@ -14,7 +14,15 @@ vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 type Call = { method?: string; body?: Record<string, unknown>; headers?: Record<string, string> };
 const posts = () => mocks.apiCall.mock.calls.filter(([, call]) => call?.method === "POST").map(([, call]) => call as Call);
 
+/** The router follows addresses the page sets for itself. */
+let shown: ReturnType<typeof render>;
+const openNotes = () => { shown = render(<NotesPage />); };
+
 beforeEach(() => {
+  vi.spyOn(window.history, "pushState").mockImplementation((_, __, url) => {
+    [mocks.path, mocks.query] = `${url}?`.split("?");
+    shown.rerender(<NotesPage />);
+  });
   installTestStorage();
   setDeviceUser("me");
   mocks.path = "/notes/new";
@@ -30,7 +38,7 @@ beforeEach(() => {
 describe("the notes page", () => {
   it("files a note started from a project under that project", async () => {
     mocks.query = "project=p1";
-    render(<NotesPage />);
+    openNotes();
     fireEvent.change(await screen.findByLabelText("Note"), { target: { value: "Paint" } });
     await waitFor(() => expect(posts()).toHaveLength(1), { timeout: 3000 });
     expect(posts()[0].body).toMatchObject({ body: "Paint", projectId: "p1" });
@@ -43,7 +51,7 @@ describe("the notes page", () => {
       if (call.method === "POST") await new Promise<void>((answer) => answers.push(answer));
       return server(path, call);
     });
-    render(<NotesPage />);
+    openNotes();
     const note = await screen.findByLabelText("Note");
     fireEvent.change(note, { target: { value: "First" } });
     fireEvent.blur(note);
@@ -59,13 +67,14 @@ describe("the notes page", () => {
   });
 
   it("lists notes that have not been saved yet, and opens the one chosen", async () => {
+    mocks.path = "/notes";
     writeDraft("note:new:a", { fields: { body: "On the bus" }, at: 1 });
     writeDraft("note:new:b", { fields: { title: "At the bank" }, at: 1 });
     mocks.apiCall.mockImplementation(async (path: string, call: Call = {}) => {
       if (call.method) throw new Error("unreachable");
       return path.startsWith("/v1/projects") ? { projects: [] } : { notes: [], hasMore: false };
     });
-    render(<NotesPage />);
+    openNotes();
     fireEvent.click(await screen.findByRole("button", { name: /At the bank/ }));
     expect(screen.getByLabelText("Title")).toHaveValue("At the bank");
     expect(screen.getByRole("button", { name: /On the bus/ })).toBeInTheDocument();

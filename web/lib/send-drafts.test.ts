@@ -7,7 +7,7 @@ import { installTestStorage } from "./test-storage";
 
 type Options = { method?: string; body?: Record<string, unknown>; headers?: Record<string, string> };
 const call = vi.fn<(path: string, options?: Options) => Promise<unknown>>();
-const send = () => sendDrafts(call as unknown as Parameters<typeof sendDrafts>[0], 100_000);
+const send = () => sendDrafts(call as unknown as Parameters<typeof sendDrafts>[0], "me", 100_000);
 const draft = (extra: Partial<Draft> = {}): Draft => ({ fields: { body: "Mine" }, at: 1, ...extra });
 const refuse = (status: number) => new ApiRequestError("no", status);
 
@@ -72,7 +72,10 @@ describe("sending what was typed and left", () => {
     writeDraft("task:t1", draft({ fields: { title: "Call" } }));
     call.mockRejectedValue(refuse(404));
     await send();
-    expect(allDrafts()).toEqual({ "note:new:n1": draft() });
+    const [[id, kept], ...others] = Object.entries(allDrafts());
+    expect([kept, others]).toEqual([draft(), []]);
+    // Another device may be keeping its own words from the same note.
+    expect(id).toMatch(/^note:new:(?!n1$)/);
   });
 
   it("keeps everything while the server is out of reach, and asks it once", async () => {
@@ -95,6 +98,33 @@ describe("sending what was typed and left", () => {
     call.mockResolvedValue({});
     await send();
     expect(Object.keys(allDrafts())).toEqual(["note:n2"]);
+  });
+
+  it("never saves one person's words to another's account", async () => {
+    writeDraft("note:n1", draft());
+    setDeviceUser("other");
+    writeDraft("note:n2", draft());
+    expect(await send()).toBe(false);
+    expect(call).not.toHaveBeenCalled();
+
+    // Nor when the device changes hands while one is being sent.
+    setDeviceUser("me");
+    writeDraft("note:n3", draft());
+    call.mockImplementation(async () => { setDeviceUser("other"); throw refuse(404); });
+    await send();
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(Object.keys(allDrafts())).toEqual(["note:n2"]);
+    setDeviceUser("me");
+    expect(Object.keys(allDrafts())).toEqual(["note:n1", "note:n3"]);
+  });
+
+  it("gives a new note another key when its own turns out to be taken", async () => {
+    writeDraft("note:new:a", draft({ first: { title: "", body: "Mine", projectId: "p" } }));
+    call.mockRejectedValue(refuse(409));
+    await send();
+    const [[id, kept]] = Object.entries(allDrafts());
+    expect(id).not.toBe("note:new:a");
+    expect(kept).toEqual({ fields: { title: "", body: "Mine" }, projectId: "p", at: 1 });
   });
 
   it("does not cross out words typed while it was sending", async () => {

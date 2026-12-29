@@ -9,7 +9,7 @@ import { NoteEditor } from "@/components/planning/note-editor";
 import { PlanPage, PlanSkeleton } from "@/components/planning/plan-page";
 import { AsyncErrorState, Button, Input } from "@/components/ui";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { allDrafts, NEW_NOTE, onDraftsChanged } from "@/lib/plan-drafts";
+import { allDrafts, isDraftHeld, NEW_NOTE, onDraftsChanged } from "@/lib/plan-drafts";
 import { noteName, whenSaved, type NoteSummary } from "@/lib/planning";
 import { usePlan } from "@/lib/use-planning";
 
@@ -38,9 +38,12 @@ export default function NotesPage() {
   }, [typed]);
 
   // Each new note is a form of its own, and keeps it once it has an address.
-  const [newKey, setNewKey] = useState(newIdempotencyKey);
-  const project = useSearchParams()?.get("project") ?? "";
-  const waiting = useWaitingNotes().filter(({ key }) => open !== "new" || key !== newKey);
+  // Its key is in the address, so that coming back finds the same one.
+  const [freshKey] = useState(newIdempotencyKey);
+  const asked = useSearchParams();
+  const newKey = asked?.get("draft") || freshKey;
+  const project = asked?.get("project") ?? "";
+  const waiting = useWaitingNotes();
   const created = useRef<{ id: string; form: string } | null>(null);
   const form = open === "new" ? `new-${newKey}` : created.current?.id === open ? created.current?.form : open;
 
@@ -59,8 +62,8 @@ export default function NotesPage() {
   const empty = data && !data.notes.length && !search && !waiting.length;
 
   function startNote(key = newIdempotencyKey()) {
-    setNewKey(key);
-    router.push("/notes/new" as Route);
+    // Not a page to fetch: it is this one, and it has to open without a connection.
+    window.history.pushState(null, "", `/notes/new?draft=${encodeURIComponent(key)}`);
   }
 
   return (
@@ -122,12 +125,12 @@ export default function NotesPage() {
   );
 }
 
-/** New notes written on this device that the server has not had yet. */
+/** New notes written on this device that the server has not had yet, but for the one that is open. */
 function useWaitingNotes() {
   const [notes, setNotes] = useState<Array<{ key: string; name: string }>>([]);
   useEffect(() => {
     const look = () => {
-      const found = Object.entries(allDrafts()).filter(([id]) => id.startsWith(NEW_NOTE)).map(([id, { fields }]) => ({
+      const found = Object.entries(allDrafts()).filter(([id]) => id.startsWith(NEW_NOTE) && !isDraftHeld(id)).map(([id, { fields }]) => ({
         key: id.slice(NEW_NOTE.length), name: noteName({ title: fields.title ?? "", preview: fields.body ?? "" }),
       }));
       // Typing in any note comes through here; only a different list is news.

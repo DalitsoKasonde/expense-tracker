@@ -62,7 +62,7 @@ export function writeDraft(id: string, draft: Draft | null) {
   window.dispatchEvent(new Event(EVENT_NAME));
 }
 
-/** Calls back whenever a draft is kept or let go, in this tab or another. */
+/** Calls back whenever a draft is kept, crossed out, opened or left, in this tab or another. */
 export function onDraftsChanged(listener: () => void) {
   window.addEventListener(EVENT_NAME, listener);
   window.addEventListener("storage", listener);
@@ -77,13 +77,16 @@ const held = new Map<string, Set<object>>();
 
 export function holdDraft(id: string, editor: object) {
   const editors = held.get(id) ?? new Set();
+  const news = !editors.size;
   held.set(id, editors.add(editor));
+  if (news) window.dispatchEvent(new Event(EVENT_NAME));
 }
 
 export function letGoOfDrafts(editor: object) {
   for (const [id, editors] of held) {
     if (editors.delete(editor) && !editors.size) held.delete(id);
   }
+  window.dispatchEvent(new Event(EVENT_NAME));
 }
 
 export const isDraftHeld = (id: string) => held.has(id);

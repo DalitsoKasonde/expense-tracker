@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiRequestError } from "@/lib/api-error";
 import { setDeviceUser } from "@/lib/device-user";
-import { readDraft, writeDraft } from "@/lib/plan-drafts";
+import { allDrafts, readDraft, writeDraft } from "@/lib/plan-drafts";
 import type { Note } from "@/lib/planning";
 import { installTestStorage } from "@/lib/test-storage";
 import { NoteEditor } from "./note-editor";
@@ -214,6 +214,35 @@ describe("the note editor", () => {
     await pass();
     expect(readDraft("note:n1")).toMatchObject({ fields: { body: "Gown and hood" }, version: 1 });
     expect(readDraft("note:new:k1")).toBeNull();
+  });
+
+  it("saves under another key when a new note's own is taken", async () => {
+    const api = server();
+    const answer = mocks.apiCall.getMockImplementation()!;
+    mocks.apiCall.mockImplementation((path: string, call?: Call) => (call?.headers?.["X-Idempotency-Key"] === "k1" ? Promise.reject(new ApiRequestError("this was already saved, before you changed it", 409)) : answer(path, call)));
+    const { onCreated } = await open(null);
+    type("Note", "Gown");
+    await pass();
+    expect(api.notes.n1.body).toBe("Gown");
+    expect(onCreated).toHaveBeenCalledWith("n1");
+    expect(allDrafts()).toEqual({});
+  });
+
+  it("keeps both, once, though the first answer is lost and more is typed", async () => {
+    const api = server({ n1: note("n1", "Clinic", "One") });
+    await open();
+    Object.assign(api.notes.n1, { body: "Theirs", version: 2 });
+    type("Note", "Mine");
+    await pass();
+    api.reach = "answer lost";
+    fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+    await pass();
+    api.reach = "yes";
+    type("Note", "Mine too");
+    fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+    await pass();
+    expect(Object.values(api.notes).map((item) => item.body).sort()).toEqual(["Mine too", "Theirs"]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("does not save a new note that was typed and rubbed out", async () => {
