@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Administrators: an encrypted backup is made every night, old ones are cleared out, and you are emailed if a day is missed. Backups you make by hand are never deleted
 - A goal can have money: say how much you need, or attach savings goals you already have, and put money in from the goal itself. The board and Today show how much is saved. Deleting a goal leaves its money where it is
 - The target of savings attached to a goal can be changed
 - Opening Savings goals directly no longer shows "unauthorized" above your goals

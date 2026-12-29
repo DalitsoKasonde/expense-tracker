@@ -2593,7 +2593,6 @@ a.card:hover {
 
 .adminAttentionDot-feedback { background: var(--admin-navy); }
 .adminAttentionDot-suspended,
-.adminAttentionDot-backup-missing,
 .adminAttentionDot-backup-failed { background: #c94a57; }
 
 .adminWorkspaceGrid {

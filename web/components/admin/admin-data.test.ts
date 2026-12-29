@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeInvitation, formatDay, type Invitation } from "./admin-data";
+import { backupProblem, describeInvitation, formatDay, type Invitation } from "./admin-data";
 
 const base: Invitation = {
   id: "inv-1",
@@ -77,5 +77,25 @@ describe("describeInvitation", () => {
 
   it("says one month, not one months", () => {
     expect(describeInvitation({ ...base, premiumMonths: 1 }, now).premium).toBe("1 month once accepted");
+  });
+});
+
+describe("backupProblem", () => {
+  const now = new Date("2026-12-30T08:00:00Z").getTime();
+  const job = (status: string, requestedAt: string, errorMessage?: string) => ({ id: requestedAt, status, requestedAt, completedAt: status === "running" ? null : requestedAt, errorMessage });
+
+  it("notices a missed night even when nothing failed", () => {
+    expect(backupProblem([job("completed", "2026-12-28T00:10:00Z")], now)).toMatch(/^No backup has finished since/);
+    expect(backupProblem([job("completed", "2026-12-29T00:10:00Z")], now)).toBeNull();
+  });
+
+  it("says why, and does not count a failure as a backup", () => {
+    expect(backupProblem([job("failed", "2026-12-30T00:10:00Z", "not enough free disk space"), job("completed", "2026-12-28T00:10:00Z")], now)).toMatch(/since .*not enough free disk space\.$/);
+    expect(backupProblem([job("failed", "2026-12-30T00:10:00Z")], now)).toBe("No database backup has ever finished.");
+  });
+
+  it("waits for the first one while it is being made", () => {
+    expect(backupProblem([], now)).toMatch(/ever been taken/);
+    expect(backupProblem([job("running", "2026-12-30T07:59:00Z")], now)).toBeNull();
   });
 });

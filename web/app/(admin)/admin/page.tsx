@@ -4,7 +4,7 @@ import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/ui";
 import { useApiCall } from "@/lib/client-api";
 import { useEffect, useState } from "react";
-import { type AdminUser, type BackupJob, type FeedbackItem, formatDate, isOnPremium } from "@/components/admin/admin-data";
+import { type AdminUser, type BackupJob, type FeedbackItem, backupProblem, formatDate, isOnPremium } from "@/components/admin/admin-data";
 import type { Invitation } from "@/components/admin/invitations-panel";
 import { adminSections } from "@/components/admin/admin-sections";
 
@@ -53,20 +53,13 @@ function whatNeedsAttention(
     });
   }
 
-  const latest = backups[0];
-  if (!latest) {
-    items.push({
-      key: "backup-missing",
-      text: "No database backup has ever been taken.",
-      href: "/admin/backups" as Attention["href"],
-      action: "Take a backup",
-    });
-  } else if (latest.status === "failed") {
+  const problem = backupProblem(backups);
+  if (problem) {
     items.push({
       key: "backup-failed",
-      text: `The most recent backup failed${latest.errorMessage ? `: ${latest.errorMessage}` : "."}`,
+      text: problem,
       href: "/admin/backups" as Attention["href"],
-      action: "Try again",
+      action: backups.length ? "See backups" : "Take a backup",
     });
   }
 
@@ -101,6 +94,7 @@ export default function AdminPage() {
   }, []);
 
   const attention = whatNeedsAttention(users, feedback, invitations, backups);
+  const lastFinished = backups.find((job) => job.status === "completed");
   const premium = users.filter(isOnPremium).length;
   const workspaces = adminSections.filter((section) => section.href !== "/admin");
 
@@ -130,7 +124,7 @@ export default function AdminPage() {
           </Link>
           <Link className="statCard" href="/admin/backups">
             <span className="muted">Last backup</span>
-            <strong>{loading ? "—" : backups[0] ? formatDate(backups[0].requestedAt) : "None"}</strong>
+            <strong>{loading ? "—" : lastFinished ? formatDate(lastFinished.requestedAt) : "None"}</strong>
           </Link>
         </div>
 
@@ -143,7 +137,7 @@ export default function AdminPage() {
           </div>
           {loading ? <p className="muted p-4">Checking…</p> : null}
           {!loading && attention.length === 0 ? (
-            <p className="muted p-4">Nothing is waiting. Feedback is read, invitations are settled and a backup exists.</p>
+            <p className="muted p-4">Nothing is waiting. Feedback is read, invitations are settled and the backups are up to date.</p>
           ) : null}
           {!loading && attention.length ? (
             <ul className="resourceList">
