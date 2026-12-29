@@ -125,8 +125,17 @@ func (s *Server) closeSavingsGroupCycle(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	req.Currency = currency
+	req.IdempotencyKey = r.Header.Get("X-Idempotency-Key")
 
 	result, err := s.savingsGroups.CloseCycle(r.Context(), claims.UserID, req)
+	if errors.Is(err, store.ErrIdempotencyKeyReused) {
+		http.Error(w, "this share-out was already recorded, before you changed it; check the group before recording another", http.StatusConflict)
+		return
+	}
+	if errors.Is(err, store.ErrEntryAccountClosed) {
+		writeSettingsError(w, err, "failed to record the share-out")
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

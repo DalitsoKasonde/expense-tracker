@@ -1751,7 +1751,7 @@ func (s *Server) deleteAsset(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "investment cannot be deleted after sales, dividends, reinvestments, or confirmed coupons", http.StatusConflict)
 			return
 		}
-		http.Error(w, "failed to delete asset", http.StatusInternalServerError)
+		writeSettingsError(w, err, "failed to delete asset")
 		return
 	}
 
