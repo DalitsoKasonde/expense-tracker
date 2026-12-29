@@ -684,6 +684,17 @@ func (s *LoanStore) Update(ctx context.Context, userID, loanID string, input Upd
 			return LoanSummary{}, err
 		}
 		if *input.PrincipalAmountMinor != currentAmount {
+			var changed []string
+			if err := tx.QueryRow(ctx, `
+				select coalesce(array_agg(distinct account_id::text), '{}')
+				from transactions
+				where loan_id = $1 and user_id = $2 and origin_event_id = $3 and entry_kind = 'income_borrowed' and account_id is not null
+			`, loanID, userID, originEventID).Scan(&changed); err != nil {
+				return LoanSummary{}, err
+			}
+			if err := holdOpenAccounts(ctx, tx, userID, changed); err != nil {
+				return LoanSummary{}, err
+			}
 			if _, err := tx.Exec(ctx, `
 				update transactions
 				set amount = $1, updated_at = now()
