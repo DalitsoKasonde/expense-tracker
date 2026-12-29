@@ -142,13 +142,13 @@ func lockAssetForEntry(ctx context.Context, tx pgx.Tx, userID, assetID, currency
 // one where nobody would see it: closed, or money owed by someone else.
 func checkReceivingAccount(ctx context.Context, tx pgx.Tx, userID, accountID, currency string) error {
 	var usable bool
-	if err := tx.QueryRow(ctx, `
-		select exists (
-			select 1 from accounts
-			where id = $1 and user_id = $2 and currency = $3 and account_class = 'asset'
-			  and account_type <> 'receivable' and archived_at is null
-		)
-	`, accountID, userID, currency).Scan(&usable); err != nil {
+	err := tx.QueryRow(ctx, `
+		select currency = $3 and account_class = 'asset' and account_type <> 'receivable' and archived_at is null
+		from accounts
+		where id = $1 and user_id = $2
+		for share
+	`, accountID, userID, currency).Scan(&usable)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	if !usable {

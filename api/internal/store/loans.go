@@ -898,14 +898,18 @@ func maxInt64(a, b int64) int64 {
 }
 
 func validateLoanCashAccount(ctx context.Context, tx pgx.Tx, userID, accountID, currency string) error {
-	var valid bool
-	if err := tx.QueryRow(ctx, `
-		select exists (
-			select 1 from accounts
-			where id = $1 and user_id = $2 and currency = $3 and account_class = 'asset'
-		)
-	`, accountID, userID, currency).Scan(&valid); err != nil {
+	var valid, closed bool
+	err := tx.QueryRow(ctx, `
+		select currency = $3 and account_class = 'asset', archived_at is not null
+		from accounts
+		where id = $1 and user_id = $2
+		for share
+	`, accountID, userID, currency).Scan(&valid, &closed)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
+	}
+	if closed {
+		return ErrEntryAccountClosed
 	}
 	if !valid {
 		return LoanCurrencyError{Currency: currency}

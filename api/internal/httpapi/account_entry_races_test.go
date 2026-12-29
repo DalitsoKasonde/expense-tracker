@@ -73,11 +73,196 @@ func TestAnEntryCannotBeMovedOutOfAClosedAccount(t *testing.T) {
 	l.wantBalance(current, 5_000)
 }
 
-func TestAnEntryCannotNameSomeoneElsesDestination(t *testing.T) {
+func TestATransferCannotReachSomeoneElsesAccount(t *testing.T) {
 	l, stranger := newLedger(t), newLedger(t)
 	entry := l.expense(l.account("Airtel", "cash", 5_000), 100)
-	entry["destinationAccountId"] = stranger.account("Private", "cash", 0)
+	entry["entryKind"], entry["destinationAccountId"] = "saving_transfer", stranger.account("Private", "cash", 0)
 	if response := l.send("POST", "/v1/transactions", "", entry); response.Code != http.StatusBadRequest {
+		t.Errorf("status = %d: %s", response.Code, response.Body)
+	}
+}
+
+// The form used to send its hidden, pre-filled destination with every entry, and
+// entries queued offline still carry it. It means nothing for an expense.
+func TestALeftoverDestinationDoesNotGetInTheWay(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	dollars, wallet, other := l.currencyAccount("Dollars", "USD", 5_000), l.account("Airtel", "cash", 5_000), l.account("MTN", "cash", 0)
+	entry := l.expense(dollars, 500)
+	entry["currency"], entry["destinationAccountId"] = "USD", other
+	id := l.id(l.send("POST", "/v1/transactions", "", entry), http.StatusCreated)
+	var stored bool
+	if err := l.db.QueryRow(ctx, `select destination_account_id is not null from transactions where id = $1`, id).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored {
+		t.Error("an expense was saved with a destination")
+	}
+
+	// Entries saved before this still have one, and must stay editable.
+	var old []string
+	for range 2 {
+		id := l.id(l.send("POST", "/v1/transactions", "", l.expense(wallet, 100)), http.StatusCreated)
+		if _, err := l.db.Exec(ctx, `update transactions set destination_account_id = $2 where id = $1`, id, other); err != nil {
+			t.Fatal(err)
+		}
+		old = append(old, id)
+	}
+	if response := l.send("DELETE", "/v1/accounts/"+other, "", nil); response.Code != http.StatusNoContent {
+		t.Fatalf("close: %d %s", response.Code, response.Body)
+	}
+	if response := l.send("PATCH", "/v1/transactions/"+old[0], "", l.expense(wallet, 150)); response.Code != http.StatusOK {
+		t.Errorf("edit: %d %s", response.Code, response.Body)
+	}
+	if response := l.send("DELETE", "/v1/transactions/"+old[1], "", nil); response.Code != http.StatusNoContent {
+		t.Errorf("delete: %d %s", response.Code, response.Body)
+	}
+	l.wantBalance(wallet, 4_850)
+}
+
+func TestAnEntryInTheWrongCurrencyCanBeMovedToARightAccount(t *testing.T) {
+	l := newLedger(t)
+	dollars, wallet := l.currencyAccount("Dollars", "USD", 0), l.account("Airtel", "cash", 5_000)
+	id := l.id(l.send("POST", "/v1/transactions", "", l.expense(wallet, 100)), http.StatusCreated)
+	if _, err := l.db.Exec(context.Background(), `update transactions set account_id = $2 where id = $1`, id, dollars); err != nil {
+		t.Fatal(err)
+	}
+	if response := l.send("PATCH", "/v1/transactions/"+id, "", l.expense(wallet, 100)); response.Code != http.StatusOK {
+		t.Errorf("status = %d: %s", response.Code, response.Body)
+	}
+	l.wantBalance(wallet, 4_900)
+}
+
+// An edit checks the account it read. If the entry has moved on since, that check
+// says nothing about the account it is in now.
+func TestAnEntryMovedMeanwhileIsNotChanged(t *testing.T) {
+	for _, method := range []string{"PATCH", "DELETE"} {
+		t.Run(method, func(t *testing.T) {
+			l := newLedger(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			first, second, third := l.account("First", "cash", 0), l.account("Second", "cash", 0), l.account("Third", "cash", 0)
+			id := l.id(l.send("POST", "/v1/transactions", "", l.expense(first, 100)), http.StatusCreated)
+			gate, err := l.db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback(context.Background())
+			if _, err := gate.Exec(ctx, `select 1 from accounts where id = $1 for update`, first); err != nil {
+				t.Fatal(err)
+			}
+			status := make(chan int, 1)
+			go func() { status <- l.send(method, "/v1/transactions/"+id, "", l.expense(third, 100)).Code }()
+			l.waitForBlocked(ctx, gate, 1, nil)
+			if _, err := gate.Exec(ctx, `update transactions set account_id = $2 where id = $1`, id, second); err != nil {
+				t.Fatal(err)
+			}
+			if err := gate.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-status; got != http.StatusConflict {
+				t.Errorf("status = %d, want a conflict", got)
+			}
+			l.wantBalance(second, -100)
+		})
+	}
+}
+
+func TestAFeeIsNotTakenOutOfAClosedAccount(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	wallet, feeWallet := l.account("Airtel", "cash", 5_000), l.account("Fees", "cash", 10)
+	entry := l.expense(wallet, 100)
+	entry["transactionFee"] = 10
+	id := l.id(l.send("POST", "/v1/transactions", "", entry), http.StatusCreated)
+	if _, err := l.db.Exec(ctx, `update transactions set account_id = $2 where user_id = $1 and origin_event_type = 'transaction_fee'`, l.userID, feeWallet); err != nil {
+		t.Fatal(err)
+	}
+	if response := l.send("DELETE", "/v1/accounts/"+feeWallet, "", nil); response.Code != http.StatusNoContent {
+		t.Fatalf("close: %d %s", response.Code, response.Body)
+	}
+	for _, method := range []string{"PATCH", "DELETE"} {
+		if response := l.send(method, "/v1/transactions/"+id, "", l.expense(wallet, 200)); response.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", method, response.Code, response.Body)
+		}
+	}
+	l.wantBalance(wallet, 4_900)
+}
+
+func TestMoneyDoesNotLandInAnAccountBeingClosed(t *testing.T) {
+	type request struct {
+		path string
+		body map[string]any
+	}
+	for name, prepare := range map[string]func(l *ledger, ctx context.Context, account string) request{
+		"sale": func(l *ledger, ctx context.Context, account string) request {
+			asset := l.emptyAsset(ctx, "Zanaco", "ZMW")
+			if _, err := l.db.Exec(ctx, `
+				insert into asset_lots (user_id, asset_id, quantity, remaining_quantity, unit_cost, unit_price, total_cost, acquired_at, acquisition_date)
+				values ($1, $2, 10, 10, 10, 10, 100, '2026-01-01', '2026-01-01')
+			`, l.userID, asset); err != nil {
+				l.t.Fatal(err)
+			}
+			return request{"/v1/assets/" + asset + "/sell", map[string]any{"cashAccountId": account, "quantity": 1, "unitPriceMinor": 20, "currency": "ZMW", "executionDate": "2026-12-02"}}
+		},
+		"loan": func(_ *ledger, _ context.Context, account string) request {
+			return request{"/v1/loans", map[string]any{
+				"creditorName": "Lender", "loanType": "personal", "interestMethod": "fixed", "currency": "ZMW",
+				"openedAt": "2026-01-05", "transactionDate": "2026-01-05", "initialAmountMinor": 100, "cashAccountId": account,
+			}}
+		},
+		"coupon": func(l *ledger, ctx context.Context, account string) request {
+			bond := l.maturedBond(ctx, "Paying bond", account)
+			var coupon string
+			if err := l.db.QueryRow(ctx, `select id from bond_cashflows where asset_id = $1 and event_type = 'coupon'`, bond).Scan(&coupon); err != nil {
+				l.t.Fatal(err)
+			}
+			return request{"/v1/bonds/" + bond + "/cashflows/" + coupon + "/confirm", map[string]any{"cashAccountId": account, "grossAmountMinor": 600, "paymentDate": "2020-01-01"}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLedger(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			account := l.account("Closing", "cash", 0)
+			request := prepare(l, ctx, account)
+			gate, err := l.db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback(context.Background())
+			if _, err := gate.Exec(ctx, `update accounts set archived_at = now() where id = $1`, account); err != nil {
+				t.Fatal(err)
+			}
+			status := make(chan int, 1)
+			go func() { status <- l.send("POST", request.path, "", request.body).Code }()
+			l.waitForBlocked(ctx, gate, 1, nil)
+			if err := gate.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-status; got < 400 || got >= 500 {
+				t.Errorf("status = %d, want it refused", got)
+			}
+			if got := l.liveEntries(); got != 0 {
+				t.Errorf("entries = %d in a closed account", got)
+			}
+		})
+	}
+}
+
+func TestALoansOwnAccountCannotBeRemoved(t *testing.T) {
+	l := newLedger(t)
+	ctx := context.Background()
+	loan := l.loan("Lender", "ZMW", l.account("Airtel", "cash", 0), 100)
+	var account string
+	if err := l.db.QueryRow(ctx, `select liability_account_id from loans where id = $1`, loan).Scan(&account); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing borrowed any more, so only the loan itself still needs it.
+	if _, err := l.db.Exec(ctx, `update transactions set deleted_at = now() where user_id = $1`, l.userID); err != nil {
+		t.Fatal(err)
+	}
+	if response := l.send("DELETE", "/v1/accounts/"+account, "", nil); response.Code != http.StatusBadRequest {
 		t.Errorf("status = %d: %s", response.Code, response.Body)
 	}
 }

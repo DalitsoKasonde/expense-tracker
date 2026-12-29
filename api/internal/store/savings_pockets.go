@@ -170,7 +170,15 @@ func (s *SavingsPocketStore) RecordInterest(ctx context.Context, userID string, 
 	if note == "" {
 		note = "Savings pocket interest"
 	}
-	return createTransaction(ctx, s.db, Transaction{
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return Transaction{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := LockEntryAccounts(ctx, tx, userID, currency, []string{accountID}, nil); err != nil {
+		return Transaction{}, err
+	}
+	interest, err := createTransaction(ctx, tx, Transaction{
 		UserID:          userID,
 		TransactionDate: input.TransactionDate,
 		EntryKind:       "investment_income",
@@ -180,4 +188,8 @@ func (s *SavingsPocketStore) RecordInterest(ctx context.Context, userID string, 
 		Note:            &note,
 		Source:          "manual",
 	})
+	if err != nil {
+		return Transaction{}, err
+	}
+	return interest, tx.Commit(ctx)
 }

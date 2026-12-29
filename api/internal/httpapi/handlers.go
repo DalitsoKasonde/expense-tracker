@@ -721,7 +721,13 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, currency, req.AccountID, stringOrEmpty(req.DestinationAccountID)); err != nil {
+	// Older versions of the form, and entries queued by them, send a destination
+	// with every kind. Kept apart from req, whose hash identifies the request.
+	destinationAccountID := req.DestinationAccountID
+	if !store.EntryReachesDestination(entryKind) {
+		destinationAccountID = nil
+	}
+	if err := store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, currency, []string{req.AccountID, stringOrEmpty(destinationAccountID)}, nil); err != nil {
 		writeEntryAccountError(w, r, "transactions.lock_accounts", "could not record the transaction", err)
 		return
 	}
@@ -733,7 +739,7 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		Amount:               req.Amount,
 		Currency:             currency,
 		AccountID:            req.AccountID,
-		DestinationAccountID: req.DestinationAccountID,
+		DestinationAccountID: destinationAccountID,
 		CategoryID:           req.CategoryID,
 		IncomeSourceID:       req.IncomeSourceID,
 		BusinessID:           req.BusinessID,
@@ -919,6 +925,8 @@ func stringOrEmpty(value *string) string {
 	return *value
 }
 
+const entryMovedMessage = "this entry was changed somewhere else; reload and try again"
+
 // writeEntryAccountError answers 400 for an account that can no longer take the
 // entry, so an offline queue shows it to the person instead of retrying forever.
 func writeEntryAccountError(w http.ResponseWriter, r *http.Request, operation, genericMessage string, err error) {
@@ -926,6 +934,10 @@ func writeEntryAccountError(w http.ResponseWriter, r *http.Request, operation, g
 	switch {
 	case errors.Is(err, store.ErrEntryAccountClosed):
 		http.Error(w, "this entry belongs to an account you have closed", http.StatusBadRequest)
+	case errors.Is(err, store.ErrEntryMoved):
+		http.Error(w, entryMovedMessage, http.StatusConflict)
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "resource not found", http.StatusNotFound)
 	case errors.As(err, &invalid):
 		http.Error(w, invalid.Error(), http.StatusBadRequest)
 	case store.IsInvalidReference(err):
@@ -1128,10 +1140,14 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 	defer dbTx.Rollback(r.Context())
 
-	// The accounts it is leaving count too: taking an entry out of a closed one
-	// would give it a balance again, on an account no screen shows.
-	if err := store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, existing.Currency,
-		req.AccountID, stringOrEmpty(req.DestinationAccountID), existing.AccountID, stringOrEmpty(existing.DestinationAccountID)); err != nil {
+	leaving, err := store.EntryAccounts(r.Context(), dbTx, existing)
+	if err == nil {
+		err = store.LockEntryAccounts(r.Context(), dbTx, claims.UserID, existing.Currency, []string{req.AccountID, stringOrEmpty(req.DestinationAccountID)}, leaving)
+	}
+	if err == nil {
+		err = store.CheckEntryNotMoved(r.Context(), dbTx, existing)
+	}
+	if err != nil {
 		writeEntryAccountError(w, r, "transactions.update.lock_accounts", "failed to update transaction", err)
 		return
 	}
@@ -1205,6 +1221,9 @@ func (s *Server) deleteTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrEntryAccountClosed):
 		http.Error(w, "this entry belongs to an account you have closed, so it can no longer be deleted", http.StatusBadRequest)
+		return
+	case errors.Is(err, store.ErrEntryMoved):
+		http.Error(w, entryMovedMessage, http.StatusConflict)
 		return
 	case errors.Is(err, store.ErrNotFound):
 		writeSettingsError(w, err, "")

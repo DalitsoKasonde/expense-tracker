@@ -104,6 +104,24 @@ describe("AddEntryDialog", () => {
     );
   });
 
+  it("does not send the hidden transfer destination with an expense", async () => {
+    mocks.apiCall.mockImplementation((path: string) =>
+      Promise.resolve(path === "/v1/accounts" ? [
+        { id: "airtel", name: "Airtel", accountClass: "asset", currency: "ZMW" },
+        { id: "mtn", name: "MTN", accountClass: "asset", currency: "ZMW" },
+      ] : []));
+
+    render(<AddEntryDialog open onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "I spent money" }));
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
+
+    await waitFor(() => expect(mocks.apiCall).toHaveBeenCalledWith("/v1/transactions", expect.anything()));
+    const [, request] = mocks.apiCall.mock.calls.find(([path]) => path === "/v1/transactions")!;
+    expect(request.body).toMatchObject({ entryKind: "expense_living", accountId: "airtel" });
+    expect(request.body.destinationAccountId).toBeUndefined();
+  });
+
   it("does not offer a savings-group ledger as a payment account", async () => {
     mocks.apiCall.mockImplementation((path: string) => {
       if (path === "/v1/accounts") return Promise.resolve([

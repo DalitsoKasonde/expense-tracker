@@ -715,6 +715,7 @@ func (s *BondStore) ConfirmCoupon(ctx context.Context, userID, assetID string, i
 		select currency, account_class, account_type
 		from accounts
 		where id = $1 and user_id = $2 and archived_at is null
+		for share
 	`, cashAccountID, userID).Scan(&accountCurrency, &accountClass, &accountType)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return BondCashflow{}, ErrNotFound
@@ -1000,6 +1001,7 @@ func checkRedemptionAccount(ctx context.Context, tx pgx.Tx, userID, accountID, c
 		select account_class, account_type, currency
 		from accounts
 		where id = $1 and user_id = $2 and archived_at is null
+		for share
 	`, accountID, userID).Scan(&class, &accountType, &accountCurrency)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
@@ -1133,6 +1135,7 @@ func checkBondFundingAccount(ctx context.Context, tx pgx.Tx, userID, accountID, 
 		select account_class, currency
 		from accounts
 		where id = $1 and user_id = $2 and archived_at is null
+		for share
 	`, accountID, userID).Scan(&accountClass, &accountCurrency)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
