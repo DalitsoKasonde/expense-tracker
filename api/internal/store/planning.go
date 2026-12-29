@@ -70,7 +70,7 @@ type Note struct {
 	Body        string  `json:"body"`
 	Pinned      bool    `json:"pinned"`
 	// Goes up with every edit of the words. An edit names the one it started from.
-	Version   int       `json:"version"`
+	Version   int32     `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -137,7 +137,7 @@ type NoteInput struct {
 	Pinned    *bool     `json:"pinned,omitempty"`
 	// The version the person was looking at, needed to change the words. It stops
 	// one device from silently replacing what was written on another.
-	Version *int `json:"version,omitempty"`
+	Version *int32 `json:"version,omitempty"`
 }
 
 var errEmptyNote = invalid("write a title or some text first")
@@ -539,6 +539,10 @@ func (s *PlanningStore) MoveTask(ctx context.Context, userID, id, status, before
 	if task.ParentID != nil {
 		return TaskDetail{}, invalid("subtasks are not on the board")
 	}
+	// Dropped where it was picked up.
+	if strings.EqualFold(task.ID, beforeID) && task.Status == status {
+		return s.settled(ctx, tx, userID, task.ID)
+	}
 	column, err := collect[struct{ ID string }](ctx, tx, `
 		select t.id::text from tasks t
 		where t.user_id = $1 and t.parent_id is null and t.project_id is not distinct from $2::uuid and t.status = $3 and t.id <> $4
@@ -577,10 +581,15 @@ func (s *PlanningStore) MoveTask(ctx context.Context, userID, id, status, before
 			return TaskDetail{}, err
 		}
 	}
+	return s.settled(ctx, tx, userID, task.ID)
+}
+
+// settled ends the transaction before reading, which needs a connection too.
+func (s *PlanningStore) settled(ctx context.Context, tx pgx.Tx, userID, id string) (TaskDetail, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return TaskDetail{}, err
 	}
-	return s.Task(ctx, userID, task.ID)
+	return s.Task(ctx, userID, id)
 }
 
 const notePreview = 280
@@ -602,9 +611,11 @@ func (s *PlanningStore) Notes(ctx context.Context, userID, project, query string
 	return items, more, nil
 }
 
+const noteColumns = `n.id::text, n.project_id::text, p.name, n.title, n.body, n.pinned, n.version, n.created_at, n.updated_at`
+
 func (s *PlanningStore) Note(ctx context.Context, userID, id string) (Note, error) {
 	return one[Note](ctx, s.db, `
-		select n.id::text, n.project_id::text, p.name, n.title, n.body, n.pinned, n.version, n.created_at, n.updated_at
+		select `+noteColumns+`
 		from notes n left join projects p on p.id = n.project_id
 		where n.user_id = $1 and n.id = $2
 	`, userID, id)
@@ -636,23 +647,28 @@ func (s *PlanningStore) UpdateNote(ctx context.Context, userID, id string, input
 	if edits && input.Version == nil {
 		return Note{}, invalid("open the note again before changing it")
 	}
-	// Pinning or filing a note is not an edit, so it does not make one that is
-	// open look out of date.
-	tag, err := s.db.Exec(ctx, `
-		update notes
+	// Pinning or filing a note is not an edit: it does not make one that is open
+	// look out of date, and can be done from an old copy.
+	if !edits {
+		input.Version = nil
+	}
+	// Answered by the statement that saved it. Read afterwards, it could be what
+	// another device wrote since, with a version that lets this one replace it.
+	note, err := one[Note](ctx, s.db, `
+		with n as (update notes
 		set title = coalesce($3, title), body = coalesce($4, body),
 		    project_id = case when $5::text is null then project_id else nullif($5, '')::uuid end,
 		    pinned = coalesce($6, pinned),
 		    version = case when $8 then version + 1 else version end,
 		    updated_at = case when $8 then now() else updated_at end
 		where user_id = $1 and id = $2 and ($7::int is null or version = $7)
+		returning *)
+		select `+noteColumns+` from n left join projects p on p.id = n.project_id
 	`, userID, id, input.Title, input.Body, input.ProjectID.value, input.Pinned, input.Version, edits)
-	if err != nil {
-		return Note{}, planningError(err)
-	}
-	note, err := s.Note(ctx, userID, id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return Note{}, ErrNoteChanged
+	if errors.Is(err, ErrNotFound) {
+		if _, err = s.Note(ctx, userID, id); err == nil {
+			err = ErrNoteChanged
+		}
 	}
 	return note, err
 }

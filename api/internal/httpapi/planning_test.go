@@ -243,6 +243,8 @@ func TestTheBoardKeepsTheOrderItWasGiven(t *testing.T) {
 		}
 	}
 	check("todo", "a b c d")
+	move("a", "todo", ids["a"])
+	check("todo", "a b c d")
 	move("d", "todo", ids["b"])
 	check("todo", "a d b c")
 	move("a", "todo", "")
@@ -394,6 +396,12 @@ func TestANoteEditedElsewhereIsNotOverwritten(t *testing.T) {
 	}
 	if response := l.send("PATCH", path, "", fields{"title": "", "body": " \n", "version": saved.Version}); response.Code != 400 {
 		t.Errorf("emptied: %d", response.Code)
+	}
+	if unpinned := answer[store.Note](l, l.send("PATCH", path, "", fields{"pinned": false, "version": opened.Version}), 200); unpinned.Pinned || unpinned.Version != saved.Version {
+		t.Errorf("unpinned from an old copy: %+v", unpinned)
+	}
+	if response := l.send("PATCH", path, "", fields{"body": "K1", "version": 3_000_000_000}); response.Code != 400 {
+		t.Errorf("a version there cannot be: %d", response.Code)
 	}
 	if response := l.send("PATCH", path, "", fields{"body": "K1"}); response.Code != 400 {
 		t.Errorf("changed without saying from which version: %d", response.Code)
