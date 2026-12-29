@@ -11,6 +11,13 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// dashboardAsOf puts the dashboard on the same day as the person reading it. The
+// server runs in UTC, two hours behind, so an entry dated today would otherwise
+// count toward no balance until two in the morning.
+func dashboardAsOf(now time.Time) time.Time {
+	return now.In(lusakaLocation)
+}
+
 func (s *Server) unifiedDashboardSummary(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.ClaimsFromContext(r.Context())
 	if !ok {
@@ -23,7 +30,7 @@ func (s *Server) unifiedDashboardSummary(w http.ResponseWriter, r *http.Request)
 		currency = "ZMW"
 	}
 
-	dashboard, err := s.unifiedDashboard.Get(r.Context(), claims.UserID, currency, time.Now())
+	dashboard, err := s.unifiedDashboard.Get(r.Context(), claims.UserID, currency, dashboardAsOf(time.Now()))
 	if err != nil {
 		http.Error(w, "failed to get unified dashboard", http.StatusInternalServerError)
 		return

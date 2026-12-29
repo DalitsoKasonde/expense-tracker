@@ -366,3 +366,52 @@ func TestABondWithoutAnAccountCanBeClosedAsHistoryOrPaidIntoOne(t *testing.T) {
 	l.wantRedemption(ctx, paid, 1, 12000)
 	l.wantBalance(account, 12000)
 }
+
+func TestABondToppedUpFromATrackedAccountCannotBeClosedAsHistory(t *testing.T) {
+	l := newLedger(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	account := l.account("Bank", "bank", 100000)
+	bond := l.maturedBond(ctx, "Topped up", "")
+	canClose := func() bool {
+		var projection struct {
+			CanCloseAsHistory bool `json:"canCloseAsHistory"`
+		}
+		if err := json.Unmarshal(l.send("GET", "/v1/bonds/"+bond+"/projection", "", nil).Body.Bytes(), &projection); err != nil {
+			t.Fatal(err)
+		}
+		return projection.CanCloseAsHistory
+	}
+	if !canClose() {
+		t.Error("a bond bought before tracking cannot be closed as history")
+	}
+
+	// The bond still names no account, but K50.00 of it left one we track.
+	if _, err := store.NewBondStore(l.db).AddPurchase(ctx, l.userID, bond, store.AddBondPurchaseInput{
+		CashAccountID: account, PrincipalMinor: 5000, PurchaseDate: "2019-01-01",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if canClose() {
+		t.Error("closing as history is still offered after a purchase from a tracked account")
+	}
+	input := l.redemption("")
+	input.AmountMinor, input.HistoricalBackfill = 17000, true
+	if response := l.confirm(bond, input); response.Code != http.StatusBadRequest {
+		t.Errorf("historical confirm = %d, want 400: %s", response.Code, response.Body)
+	}
+
+	input = l.redemption(account)
+	input.AmountMinor = 17000
+	if response := l.confirm(bond, input); response.Code != http.StatusCreated {
+		t.Fatalf("confirm = %d: %s", response.Code, response.Body)
+	}
+	l.wantBalance(account, 100000-5000+17000)
+}
+
+func TestTheDashboardDayTurnsOverAtLusakaMidnight(t *testing.T) {
+	justAfterMidnight := time.Date(2020, 1, 6, 22, 30, 0, 0, time.UTC)
+	if got := dashboardAsOf(justAfterMidnight).Format("2006-01-02"); got != "2020-01-07" {
+		t.Errorf("dashboard date = %s, want the date in Lusaka, or money confirmed today shows nowhere", got)
+	}
+}

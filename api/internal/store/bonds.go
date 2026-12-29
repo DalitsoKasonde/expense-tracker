@@ -63,6 +63,9 @@ type BondProjection struct {
 	CouponTaxWithheldMinor   int64 `json:"couponTaxWithheldMinor"`
 	CouponNetReceivedMinor   int64 `json:"couponNetReceivedMinor"`
 	CouponsReceivedCount     int   `json:"couponsReceivedCount"`
+	// CanCloseAsHistory is whether the principal may be confirmed without
+	// crediting an account. See bondIsUntrackedHistory.
+	CanCloseAsHistory bool `json:"canCloseAsHistory"`
 }
 
 /*
@@ -601,6 +604,10 @@ func (s *BondStore) GetProjection(ctx context.Context, userID, assetID string) (
 		return BondProjection{}, normalizeWriteError(err)
 	}
 
+	if projection.CanCloseAsHistory, err = bondIsUntrackedHistory(ctx, s.db, assetID); err != nil {
+		return BondProjection{}, err
+	}
+
 	rows, err := s.db.Query(ctx, `
 		select id, asset_id, coalesce(cash_account_id::text, '') as cash_account_id, event_type, disposition, scheduled_date::text, gross_amount_minor,
 		       tax_amount_minor, net_amount_minor, status, posted_transaction_id, destination_asset_id,
@@ -871,14 +878,14 @@ func (s *BondStore) ConfirmRedemption(ctx context.Context, userID, assetID strin
 		return BondCashflow{}, err
 	}
 
-	var cashflowID, status, maturityDate, scheduledAccountID string
+	var cashflowID, status, maturityDate string
 	var principalMinor int64
 	err = tx.QueryRow(ctx, `
-		select id, status, scheduled_date::text, net_amount_minor, coalesce(cash_account_id::text, '')
+		select id, status, scheduled_date::text, net_amount_minor
 		from bond_cashflows
 		where asset_id = $1 and event_type = 'principal_redemption'
 		for update
-	`, assetID).Scan(&cashflowID, &status, &maturityDate, &principalMinor, &scheduledAccountID)
+	`, assetID).Scan(&cashflowID, &status, &maturityDate, &principalMinor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BondCashflow{}, ErrNotFound
 	}
@@ -900,10 +907,12 @@ func (s *BondStore) ConfirmRedemption(ctx context.Context, userID, assetID strin
 	disposition := "cash_balance"
 	var transactionID *string
 	if input.HistoricalBackfill {
-		// Only a bond that never named an account can be closed without one.
-		// Otherwise the principal would leave the portfolio and arrive nowhere.
-		if scheduledAccountID != "" {
-			return BondCashflow{}, invalid("This bond pays into an account you track. Choose the account that received the principal.")
+		untracked, err := bondIsUntrackedHistory(ctx, tx, assetID)
+		if err != nil {
+			return BondCashflow{}, err
+		}
+		if !untracked {
+			return BondCashflow{}, invalid("This bond was paid for from an account you track, or pays into one. Choose the account that received the principal.")
 		}
 		// No ledger entry: no account moves, and principal is not income.
 		disposition = "historical_cash"
@@ -962,6 +971,26 @@ func (s *BondStore) ConfirmRedemption(ctx context.Context, userID, assetID strin
 		return BondCashflow{}, err
 	}
 	return result, nil
+}
+
+// bondIsUntrackedHistory reports whether none of a bond's principal ever touched
+// an account recorded here. Only then can it be closed without crediting one;
+// otherwise money that left a tracked balance would come back to none. Naming no
+// account is not enough: a bond bought before tracking may be topped up since.
+func bondIsUntrackedHistory(ctx context.Context, db interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, assetID string) (bool, error) {
+	var untracked bool
+	err := db.QueryRow(ctx, `
+		select not exists (
+			select 1 from bond_cashflows
+			where asset_id = $1 and event_type = 'principal_redemption' and cash_account_id is not null
+		) and not exists (
+			select 1 from transactions
+			where asset_id = $1 and entry_kind = 'investment_buy' and account_id is not null and deleted_at is null
+		)
+	`, assetID).Scan(&untracked)
+	return untracked, err
 }
 
 func checkRedemptionAccount(ctx context.Context, tx pgx.Tx, userID, accountID, currency string) error {

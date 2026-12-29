@@ -342,7 +342,7 @@ describe("AssetDetailPage", () => {
     // The schedule holds one matured principal and one far in the future.
     fireEvent.click(await screen.findByRole("button", { name: "Confirm principal received" }));
     const dialog = screen.getByRole("dialog", { name: "Confirm principal received" });
-    expect(within(dialog).getByLabelText("Date received")).toHaveValue("2020-01-01");
+    expect(within(dialog).getByLabelText("Date received")).toHaveAttribute("min", "2020-01-01");
   });
 
   it("records a past coupon as historical without a settlement account", async () => {

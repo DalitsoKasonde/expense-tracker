@@ -10,11 +10,11 @@ const accounts = [
   { id: "bank", name: "Zanaco", currency: "ZMW" },
 ];
 
-function open(scheduledAccountId: string) {
+function open(scheduledAccountId: string, canCloseAsHistory = false) {
   const onConfirmed = vi.fn();
   render(
     <ConfirmRedemptionDialog assetId="b1" bondName="GRZ 2020" currency="ZMW" amountMinor={12_000} maturityDate="2020-01-01"
-      scheduledAccountId={scheduledAccountId} accounts={accounts} onConfirmed={onConfirmed} onClose={vi.fn()} />,
+      scheduledAccountId={scheduledAccountId} canCloseAsHistory={canCloseAsHistory} accounts={accounts} onConfirmed={onConfirmed} onClose={vi.fn()} />,
   );
   return onConfirmed;
 }
@@ -28,6 +28,7 @@ it("sends the date it arrived and the account it went into", async () => {
   expect(screen.getByLabelText("Received into")).toHaveValue("bank");
   // A bond with an account must not offer a way to make its principal vanish.
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Date received")).toHaveValue("");
   fireEvent.change(screen.getByLabelText("Date received"), { target: { value: "2020-01-06" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm receipt" }));
   await waitFor(() => expect(onConfirmed).toHaveBeenCalled());
@@ -38,9 +39,10 @@ it("sends the date it arrived and the account it went into", async () => {
 });
 
 it("lets a bond that never had an account be closed without touching a balance", async () => {
-  const onConfirmed = open("");
+  const onConfirmed = open("", true);
   fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.queryByLabelText("Received into")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Date received"), { target: { value: "2020-01-06" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm receipt" }));
   await waitFor(() => expect(onConfirmed).toHaveBeenCalled());
   expect(apiCall.mock.calls[0][1].body).toMatchObject({ cashAccountId: undefined, historicalBackfill: true });
@@ -49,7 +51,14 @@ it("lets a bond that never had an account be closed without touching a balance",
 it("keeps the dialog open and says why when the server refuses", async () => {
   apiCall.mockRejectedValue(new Error("This bond's principal has already been confirmed."));
   const onConfirmed = open("bank");
+  fireEvent.change(screen.getByLabelText("Date received"), { target: { value: "2020-01-06" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm receipt" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("already been confirmed");
   expect(onConfirmed).not.toHaveBeenCalled();
+});
+
+it("does not guess an account when the bond's own is not available", () => {
+  open("archived");
+  expect(screen.getByLabelText("Received into")).toHaveValue("");
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });

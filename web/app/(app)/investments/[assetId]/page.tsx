@@ -16,7 +16,7 @@ import {
 import { ConfirmRedemptionDialog } from "@/components/investments/confirm-redemption-dialog";
 import { StockHeaderActions, StockManageBar, StockSummary } from "@/components/investments/stock-overview";
 import { useApiCall } from "@/lib/client-api";
-import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
+import { useAssetDashboard } from "@/lib/use-asset-dashboard";
 import {
   formatPurchaseDate,
   formatShares,
@@ -60,6 +60,7 @@ interface BondProjection {
   totalCashBalanceMinor: number;
   totalReinvestedMinor: number;
   cashflows: BondCashflowProjection[];
+  canCloseAsHistory?: boolean;
 }
 
 interface Account {
@@ -139,7 +140,7 @@ export default function AssetDetailPage() {
   const apiCall = useApiCall();
   const apiCallRef = useRef(apiCall);
   apiCallRef.current = apiCall;
-  const { data, loading, reload } = useUnifiedDashboard();
+  const { data, asset, loading, reload } = useAssetDashboard(assetId);
   const [projection, setProjection] = useState<BondProjection | null>(null);
   const [holding, setHolding] = useState<AssetHolding | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -191,7 +192,6 @@ export default function AssetDetailPage() {
     purchaseFee: "0",
     historicalBackfill: false,
   });
-  const asset = data?.assets.find((item) => item.assetId === assetId) ?? null;
   const cashAccounts = accounts.filter(
     (account) =>
       isSpendableAccount(account) &&
@@ -1370,6 +1370,7 @@ export default function AssetDetailPage() {
             amountMinor={redemption.netAmountMinor}
             maturityDate={redemption.scheduledDate}
             scheduledAccountId={redemption.cashAccountId ?? ""}
+            canCloseAsHistory={projection?.canCloseAsHistory ?? false}
             accounts={cashAccounts}
             onConfirmed={() => void redemptionConfirmed()}
             onClose={() => setRedemption(null)}

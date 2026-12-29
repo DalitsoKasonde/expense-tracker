@@ -14,7 +14,7 @@ type AccountOption = { id: string; name: string; currency: string };
  * bank charge on the way in is an expense of its own. Mount it only while open,
  * so each bond starts from its own defaults.
  */
-export function ConfirmRedemptionDialog({ assetId, bondName, currency, amountMinor, maturityDate, scheduledAccountId, accounts, onConfirmed, onClose }: {
+export function ConfirmRedemptionDialog({ assetId, bondName, currency, amountMinor, maturityDate, scheduledAccountId, canCloseAsHistory, accounts, onConfirmed, onClose }: {
   assetId: string;
   bondName: string;
   currency: string;
@@ -22,21 +22,24 @@ export function ConfirmRedemptionDialog({ assetId, bondName, currency, amountMin
   maturityDate: string;
   /** Empty when the bond was bought before its account was tracked. */
   scheduledAccountId: string;
+  /** The server allows this only when no tracked account ever paid for the bond. */
+  canCloseAsHistory: boolean;
   accounts: AccountOption[];
   onConfirmed: () => void;
   onClose: () => void;
 }) {
   const apiCall = useApiCall();
   const today = localDate();
-  const [paymentDate, setPaymentDate] = useState(maturityDate);
+  const [paymentDate, setPaymentDate] = useState("");
   const [chosenAccountId, setChosenAccountId] = useState<string | null>(null);
   const [historical, setHistorical] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   // Derived rather than stored, so accounts that finish loading after the
-  // dialog opens still fill it in.
-  const accountId = chosenAccountId ?? (accounts.find((account) => account.id === scheduledAccountId) ?? accounts[0])?.id ?? "";
+  // dialog opens still fill it in. Only the bond's own account is suggested, and
+  // the date is left blank: a confirmation cannot be undone, so neither is guessed.
+  const accountId = chosenAccountId ?? accounts.find((account) => account.id === scheduledAccountId)?.id ?? "";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -93,7 +96,7 @@ export function ConfirmRedemptionDialog({ assetId, bondName, currency, amountMin
             )}
           </Field>
         )}
-        {!scheduledAccountId && isPastDate(maturityDate, today) ? (
+        {canCloseAsHistory && isPastDate(maturityDate, today) ? (
           <label className="flex cursor-pointer items-start gap-3">
             <input type="checkbox" className="mt-1 size-4 accent-primary" checked={historical} onChange={(event) => setHistorical(event.target.checked)} />
             <span>I received this before tracking the account here, so leave my balances alone</span>
