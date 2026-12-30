@@ -51,6 +51,13 @@ describe("DailyReadings", () => {
     expect(screen.getByText(/World English Bible/)).toHaveTextContent(/differ from those read at Mass/);
   });
 
+  it("links to the wording read at Mass on the same day, without saying where from", () => {
+    render(<DailyReadings />);
+    const link = screen.getByRole("link", { name: /Mass wording/ });
+    expect(link).toHaveAttribute("href", "https://universalis.com/20270114/mass.htm");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+  });
+
   it("does not pass off yesterday's readings, kept on the device, as today's", () => {
     answer.data = { ...day, date: "2027-01-13" };
     render(<DailyReadings />);
