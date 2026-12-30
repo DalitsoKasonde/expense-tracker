@@ -223,6 +223,7 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	router.Get("/v1/today", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
 		return plan.Today(r.Context(), userID, today())
 	}))
+	router.Get("/v1/readings", s.planningRoute(http.StatusOK, s.dailyReadings))
 
 	router.Get("/v1/projects", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
 		status := r.URL.Query().Get("status")

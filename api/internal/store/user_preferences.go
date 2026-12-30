@@ -24,8 +24,10 @@ type UserPreferences struct {
 	EmailLoggingReminder bool `json:"emailLoggingReminder"`
 	// StartScreen is what opens first: today or finance.
 	StartScreen string `json:"startScreen"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	// DailyReadings puts the Catholic readings of the day on Today.
+	DailyReadings bool   `json:"dailyReadings"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
 }
 
 // UserPreferencesInput carries an update. It is a struct rather than a
@@ -44,6 +46,8 @@ type UserPreferencesInput struct {
 	EmailLoggingReminder *bool
 	// StartScreen is nil when not sent, for the same reason.
 	StartScreen *string
+	// DailyReadings is nil when not sent, for the same reason.
+	DailyReadings *bool
 }
 
 // ReminderRecipient is someone who asked to be reminded when their record
@@ -71,7 +75,7 @@ type DigestRecipient struct {
 
 const userPreferenceColumns = `user_id, default_currency, theme, color_scheme, notifications_enabled,
 	email_digest_frequency, email_muted_notification_types, email_digest_last_sent_at::text,
-	email_logging_reminder, start_screen, created_at::text, updated_at::text`
+	email_logging_reminder, start_screen, daily_readings, created_at::text, updated_at::text`
 
 type UserPreferenceStore struct {
 	db *pgxpool.Pool
@@ -96,6 +100,7 @@ func scanUserPreferences(row interface {
 		&prefs.EmailDigestLastSentAt,
 		&prefs.EmailLoggingReminder,
 		&prefs.StartScreen,
+		&prefs.DailyReadings,
 		&prefs.CreatedAt,
 		&prefs.UpdatedAt,
 	)
@@ -123,8 +128,8 @@ func (s *UserPreferenceStore) Update(ctx context.Context, userID string, input U
 
 	return scanUserPreferences(s.db.QueryRow(ctx, `
 		insert into user_preferences (user_id, default_currency, theme, color_scheme, notifications_enabled,
-			email_digest_frequency, email_muted_notification_types, email_logging_reminder, start_screen)
-		values ($1, $2, $3, $4, $5, $6, $7, coalesce($8, false), coalesce($9, 'today'))
+			email_digest_frequency, email_muted_notification_types, email_logging_reminder, start_screen, daily_readings)
+		values ($1, $2, $3, $4, $5, $6, $7, coalesce($8, false), coalesce($9, 'today'), coalesce($10, false))
 		on conflict (user_id) do update
 		set default_currency = excluded.default_currency,
 		    theme = excluded.theme,
@@ -134,10 +139,11 @@ func (s *UserPreferenceStore) Update(ctx context.Context, userID string, input U
 		    email_muted_notification_types = excluded.email_muted_notification_types,
 		    email_logging_reminder = coalesce($8, user_preferences.email_logging_reminder),
 		    start_screen = coalesce($9, user_preferences.start_screen),
+		    daily_readings = coalesce($10, user_preferences.daily_readings),
 		    updated_at = now()
 		returning `+userPreferenceColumns,
 		userID, input.DefaultCurrency, input.Theme, input.ColorScheme, input.NotificationsEnabled,
-		input.EmailDigestFrequency, muted, input.EmailLoggingReminder, input.StartScreen))
+		input.EmailDigestFrequency, muted, input.EmailLoggingReminder, input.StartScreen, input.DailyReadings))
 }
 
 // ListDigestSubscribers returns everyone who has asked for an emailed digest.
