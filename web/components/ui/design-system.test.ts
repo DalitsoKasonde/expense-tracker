@@ -134,6 +134,12 @@ describe("design system invariants", () => {
     expect(control).toMatch(/max-width: 100%/);
   });
 
+  it("never makes an iPhone zoom in on a field, which it does below 16px", () => {
+    const touch = css.match(/@media \(pointer: coarse\) \{[^}]*\}/)?.[0] ?? "";
+    for (const field of [".control", ".field input", ".field select", ".field textarea"]) expect(touch).toContain(`.appShell ${field}`);
+    expect(touch).toContain("font-size: 16px");
+  });
+
   it("declares a scrim token instead of repeating a backdrop literal", () => {
     expect(css).toMatch(/--overlay:/);
     const offenders = sourceFiles()

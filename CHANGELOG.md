@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- On a phone: tapping a text box no longer makes an iPhone zoom in, small links such as Move and Remove are easier to tap, the tab you are on is always in view, and a long project name no longer runs off the side of Today
 - Administrators: each backup can also be copied, still encrypted, to storage at another company, so that losing the server does not lose the backups. Backups shows which ones have a copy, and you are emailed if copies stop. It needs an account there first (see deploy/README.md)
 - The Catholic readings of the day can be shown at the top of Today, with a short theme to think about. Turn them on in Settings › Preferences. They open in place, and the last ones you saw stay readable offline until the day ends. The text is the World English Bible, so the wording is not the same as at Mass; a link opens the Mass wording for that day on Universalis
 - Calendar is new: a month at a time, with your tasks on the day you planned or have to finish them, the days your projects are due, and the days your bonds are expected to pay. Drag a task to another day, or use Move. On a phone it is at the top of Today

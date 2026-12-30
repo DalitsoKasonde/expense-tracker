@@ -3204,6 +3204,14 @@ a.card:hover {
   font-size: 15px;
 }
 
+/* An iPhone zooms the page in on any field smaller than this, and stays there. */
+@media (pointer: coarse) {
+  .appShell .control,
+  .appShell .field input,
+  .appShell .field select,
+  .appShell .field textarea { font-size: 16px; }
+}
+
 .appShell .field textarea { min-height: 104px; padding-block: 11px; }
 .appShell .control::placeholder,
 .appShell .field input::placeholder,
@@ -3501,10 +3509,13 @@ a.card:hover {
 .planHeading > span { font-family: var(--font-body); }
 
 .planLink {
+  position: relative;
   color: var(--accent);
   font-size: 13px;
   font-weight: 600;
 }
+/* Room for a thumb around a word of small text, without moving anything. */
+.planLink::after { position: absolute; inset: 50% -8px auto; height: 44px; transform: translateY(-50%); content: ""; }
 .planLink:hover { text-decoration: underline; }
 .planLink.is-quiet { color: var(--text-muted); }
 .planLink.is-danger { min-height: var(--control-h); color: var(--negative); }

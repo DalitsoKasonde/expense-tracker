@@ -175,7 +175,7 @@ function BoardColumn({ status, tasks, today, current, menu, onDrop }: {
       {...target("")}
     >
       <h2 className="planHeading">{STATUS_LABELS[status]}<span className="ml-2 text-xs text-on-surface-soft">{tasks.length}</span></h2>
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {tasks.map((task) => (
           <li
             key={task.id}
