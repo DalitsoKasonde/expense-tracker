@@ -3,7 +3,7 @@
 import { PageHeader, PageShell } from "@/components/ui";
 import { useApiCall } from "@/lib/client-api";
 import { useCallback, useEffect, useState } from "react";
-import { type BackupJob, backupProblem, formatBytes } from "@/components/admin/admin-data";
+import { type BackupJob, backupCopies, backupProblem, formatBytes } from "@/components/admin/admin-data";
 import { AdminStatusPill, statusTone } from "@/components/admin/status-pill";
 import { AdminDate } from "@/components/admin/admin-date";
 
@@ -60,6 +60,7 @@ export default function AdminBackupsPage() {
             <div>
               <strong>Backup history</strong>
               <p className="muted">{loading ? "Loading…" : backupProblem(backups) ?? "The latest backups are fine."}</p>
+              {!loading && backups.length ? <p className="muted">{backupCopies(backups)}</p> : null}
             </div>
           </div>
 
@@ -85,6 +86,7 @@ export default function AdminBackupsPage() {
                       <td data-label="Status">
                         <AdminStatusPill tone={statusTone(job.status)}>{job.status}</AdminStatusPill>
                         {job.removedAt ? <div className="muted">Deleted since, to save space</div> : null}
+                        {job.copiedAt ? <div className="muted">Copied away from the server</div> : null}
                         {job.errorMessage ? <div className="text-negative">{job.errorMessage}</div> : null}
                       </td>
                       <td data-label="Size">{formatBytes(job.sizeBytes)}</td>

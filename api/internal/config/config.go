@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/dalitsokasonde/expense-tracker/api/internal/backup"
 )
 
 const (
@@ -42,6 +44,8 @@ type Config struct {
 	MansaAPIKey         string
 	BackupDir           string
 	BackupEncryptionKey string
+	// BackupStorage is where copies go, away from this server. Empty means nowhere.
+	BackupStorage backup.Storage
 
 	// Mail. SMTPHost empty means outgoing mail is disabled: the app still
 	// works, it just logs what it would have sent instead of sending it.
@@ -83,15 +87,21 @@ func Load() (Config, error) {
 		MansaAPIKey:                  os.Getenv("MANSA_API_KEY"),
 		BackupDir:                    os.Getenv("BACKUP_DIR"),
 		BackupEncryptionKey:          os.Getenv("BACKUP_ENCRYPTION_KEY"),
-		SMTPHost:                     strings.TrimSpace(os.Getenv("SMTP_HOST")),
-		SMTPUsername:                 os.Getenv("SMTP_USERNAME"),
-		SMTPPassword:                 os.Getenv("SMTP_PASSWORD"),
-		MailFromAddress:              strings.TrimSpace(os.Getenv("MAIL_FROM_ADDRESS")),
-		MailFromName:                 envOrDefault("MAIL_FROM_NAME", defaultMailFromName),
-		MailReplyTo:                  strings.TrimSpace(os.Getenv("MAIL_REPLY_TO")),
-		AppPublicURL:                 strings.TrimRight(envOrDefault("APP_PUBLIC_URL", defaultAppPublicURL), "/"),
-		AdminAlertEmail:              strings.TrimSpace(strings.ToLower(os.Getenv("ADMIN_ALERT_EMAIL"))),
-		GoogleClientID:               strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
+		BackupStorage: backup.Storage{
+			Endpoint: strings.TrimSpace(os.Getenv("BACKUP_COPY_ENDPOINT")),
+			Bucket:   strings.TrimSpace(os.Getenv("BACKUP_COPY_BUCKET")),
+			KeyID:    strings.TrimSpace(os.Getenv("BACKUP_COPY_KEY_ID")),
+			Secret:   strings.TrimSpace(os.Getenv("BACKUP_COPY_KEY")),
+		},
+		SMTPHost:        strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		SMTPUsername:    os.Getenv("SMTP_USERNAME"),
+		SMTPPassword:    os.Getenv("SMTP_PASSWORD"),
+		MailFromAddress: strings.TrimSpace(os.Getenv("MAIL_FROM_ADDRESS")),
+		MailFromName:    envOrDefault("MAIL_FROM_NAME", defaultMailFromName),
+		MailReplyTo:     strings.TrimSpace(os.Getenv("MAIL_REPLY_TO")),
+		AppPublicURL:    strings.TrimRight(envOrDefault("APP_PUBLIC_URL", defaultAppPublicURL), "/"),
+		AdminAlertEmail: strings.TrimSpace(strings.ToLower(os.Getenv("ADMIN_ALERT_EMAIL"))),
+		GoogleClientID:  strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
 	}
 
 	if cfg.AppEnv == "" {
