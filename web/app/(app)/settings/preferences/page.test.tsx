@@ -21,6 +21,7 @@ const savedPreferences = {
   emailMutedNotificationTypes: [] as string[],
   emailLoggingReminder: false,
   startScreen: "today",
+  dailyReadings: false,
 };
 
 const catalogue = {

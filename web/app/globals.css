@@ -3569,6 +3569,29 @@ a.card:hover {
 
 .planNotice { display: grid; gap: 10px; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--surface-muted); }
 
+/* --- Readings of the day --- */
+.appShell .dailyReadings { display: grid; gap: 8px; }
+.readingChoice {
+  display: grid;
+  min-height: var(--control-h);
+  align-content: center;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.readingChoice > span { color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.readingChoice:hover { background: var(--tint); }
+.readingChoice[aria-expanded="true"] { border-color: var(--accent); background: var(--surface-muted); }
+/* A comfortable line to read, however wide the card is. */
+.readingText { display: grid; max-width: 68ch; gap: 12px; padding-top: 8px; color: var(--text-strong); font-size: 16px; line-height: 1.65; }
+/* The lines of a psalm are kept as they were written. */
+.readingText > p { white-space: pre-line; }
+.dailyReadings .readingSource { color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+
 .segmented {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

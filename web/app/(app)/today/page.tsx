@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useSession } from "next-auth/react";
 import { LoggingGapBanner } from "@/components/logging-gap-banner";
 import { TodayIcon } from "@/components/nav-icons";
+import { DailyReadings } from "@/components/planning/daily-readings";
 import { DayHero } from "@/components/planning/day-hero";
 import { GoalRow } from "@/components/planning/goal-board";
 import { HabitTicks } from "@/components/planning/habits";
@@ -34,6 +35,7 @@ export default function TodayPage() {
       <DayHero name={session?.user?.name} summary={summary} photoId={plan?.photoId} />
       <PageShell className="planPage">
         <PlanAlert message={changeError} />
+        <DailyReadings />
         <div className="todayColumns">
           <div className="grid grid-cols-1 content-start gap-7">
             {loading ? <PlanSkeleton /> : null}

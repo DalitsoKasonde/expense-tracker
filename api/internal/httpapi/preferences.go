@@ -60,6 +60,7 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		// Optional: omitted by clients that predate it, which keeps the stored value.
 		EmailLoggingReminder *bool   `json:"emailLoggingReminder"`
 		StartScreen          *string `json:"startScreen"`
+		DailyReadings        *bool   `json:"dailyReadings"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -112,6 +113,7 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		EmailMutedNotificationTypes: validNotificationTypes(req.EmailMutedNotificationTypes),
 		EmailLoggingReminder:        req.EmailLoggingReminder,
 		StartScreen:                 req.StartScreen,
+		DailyReadings:               req.DailyReadings,
 	})
 	if err != nil {
 		http.Error(w, "failed to update preferences", http.StatusInternalServerError)

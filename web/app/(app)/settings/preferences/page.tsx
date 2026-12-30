@@ -19,6 +19,7 @@ type UserPreferences = {
   emailMutedNotificationTypes: string[];
   emailLoggingReminder: boolean;
   startScreen: "today" | "finance";
+  dailyReadings: boolean;
 };
 
 const colorSchemes: Array<{ value: ColorScheme; label: string }> = [
@@ -40,6 +41,7 @@ export default function PreferencesSettingsPage() {
     emailMutedNotificationTypes: [],
     emailLoggingReminder: false,
     startScreen: "today",
+    dailyReadings: false,
   });
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
@@ -58,6 +60,7 @@ export default function PreferencesSettingsPage() {
           emailMutedNotificationTypes: prefs.emailMutedNotificationTypes ?? [],
           emailLoggingReminder: prefs.emailLoggingReminder ?? false,
           startScreen: prefs.startScreen ?? "today",
+          dailyReadings: prefs.dailyReadings ?? false,
         });
         lastSavedRef.current = JSON.stringify(prefs);
         primeUserCurrency(prefs.defaultCurrency);
@@ -171,6 +174,22 @@ export default function PreferencesSettingsPage() {
             ))}
           </select>
         </div>
+
+        <label className="resourceRow settingsToggleRow" htmlFor="dailyReadings">
+          <span className="resourceBody">
+            <strong>Catholic readings of the day</strong>
+            <span className="muted">The readings from each day&apos;s Mass at the top of Today, with a short theme to think about.</span>
+          </span>
+          <input
+            id="dailyReadings"
+            type="checkbox"
+            checked={form.dailyReadings}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, dailyReadings: event.target.checked }))
+            }
+            disabled={loading}
+          />
+        </label>
 
         <label className="resourceRow settingsToggleRow" htmlFor="notificationsEnabled">
           <span className="resourceBody">
