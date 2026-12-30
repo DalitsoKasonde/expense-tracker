@@ -38,6 +38,7 @@ type Calendar struct {
 	HasMoreTasks bool              `json:"hasMoreTasks"`
 	Projects     []CalendarProject `json:"projects"`
 	Money        []CalendarMoney   `json:"money"`
+	Bills        []CalendarBill    `json:"bills"`
 }
 
 // monthDays is the Monday a month's first week starts on, and the Sunday its
@@ -96,6 +97,9 @@ func (s *PlanningStore) Calendar(ctx context.Context, userID, month, date string
 		where user_id = $1 and status = 'active' and due_date between $2::date and $3::date
 		order by due_date, name, id
 	`, userID, from, to); err != nil {
+		return Calendar{}, err
+	}
+	if calendar.Bills, err = s.calendarBills(ctx, userID, from, to); err != nil {
 		return Calendar{}, err
 	}
 	calendar.Money, err = collect[CalendarMoney](ctx, s.db, `

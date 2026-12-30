@@ -7,6 +7,7 @@ import { Progress } from "@/components/planning/plan-page";
 import { Segmented } from "@/components/planning/segmented";
 import type { Change } from "@/components/planning/task-row";
 import { Button, Field, FormDialog, Input, Select } from "@/components/ui";
+import { typedAmount } from "@/lib/bills";
 import { parseAmountMinor } from "@/lib/catch-up";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import type { GoalDetail, GoalSaving } from "@/lib/planning";
@@ -146,9 +147,7 @@ function ChangeTarget(props: { goalId: string; saving: GoalSaving | null; onClos
 function TargetForm({ goalId, saving, onClose }: { goalId: string; saving: GoalSaving | null; onClose: () => void }) {
   const showing = useShowing();
   const { change, error, saving: pending } = usePlanChange();
-  const minor = saving?.targetMinor;
-  // Whole and remainder apart, so the amount never passes through a fraction.
-  const [target, setTarget] = useState(minor ? `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}` : "");
+  const [target, setTarget] = useState(typedAmount(saving?.targetMinor));
   const [problem, setProblem] = useState("");
 
   return (

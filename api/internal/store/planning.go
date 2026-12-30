@@ -765,6 +765,8 @@ type Today struct {
 	Habits  []Habit `json:"habits"`
 	// As in Week.
 	Days []PlannedDay `json:"days"`
+	// Late, or due within days.
+	Bills []Bill `json:"bills"`
 }
 
 const todayLimit = 500
@@ -818,6 +820,9 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, 
 	}
 	today.Habits = habits.Habits
 	if today.Days, err = s.plannedDays(ctx, userID, date); err != nil {
+		return Today{}, err
+	}
+	if today.Bills, err = s.billsSoon(ctx, userID, date); err != nil {
 		return Today{}, err
 	}
 	err = s.db.QueryRow(ctx, `select (select id::text from photos where user_id = $1 and goal_id is null)`, userID).Scan(&today.PhotoID)

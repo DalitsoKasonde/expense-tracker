@@ -35,6 +35,7 @@ export const AddActionIcon = AddIcon;
 export const financeNavigation: Array<{ href: Route; label: string }> = [
   { href: "/finance", label: "Overview" },
   { href: "/transactions", label: "Activity" },
+  { href: "/bills" as Route, label: "Bills" },
   { href: "/investments", label: "Portfolio" },
   { href: "/loans" as Route, label: "Loans" },
   { href: "/reports", label: "Reports" },

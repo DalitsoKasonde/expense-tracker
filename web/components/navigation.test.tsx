@@ -59,6 +59,11 @@ describe("Expenses navigation", () => {
     });
     render(<SectionTabs />);
     expect(screen.getByRole("navigation", { name: "Your day" }).scrollLeft).toBe(174);
+    // Already in view, it stays put: moving would only hide the others.
+    measured.mockImplementation(function (this: Element) { return this.tagName === "NAV" ? box(0, 320) : box(100, 62); });
+    mocks.path = "/week";
+    render(<SectionTabs />);
+    expect(screen.getAllByRole("navigation", { name: "Your day" })[1].scrollLeft).toBe(0);
     measured.mockRestore();
   });
 
@@ -70,7 +75,7 @@ describe("Expenses navigation", () => {
 
   it("keeps every money page reachable on a phone", () => {
     render(<><SectionTabs /><MorePage /></>);
-    for (const destination of ["Overview", "Activity", "Portfolio", "Loans", "Reports", "More", /Savings goals/, /Imports/, /Settings/]) {
+    for (const destination of ["Overview", "Activity", "Bills", "Portfolio", "Loans", "Reports", "More", /Savings goals/, /Imports/, /Settings/]) {
       expect(screen.getByRole("link", { name: destination })).toBeInTheDocument();
     }
   });

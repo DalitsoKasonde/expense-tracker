@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { DayList } from "@/components/planning/day-list";
 import { MonthGrid } from "@/components/planning/month-grid";
+import { usePayBill } from "@/components/planning/pay-bill";
 import { PlanAlert, PlanPage, PlanSkeleton } from "@/components/planning/plan-page";
 import { AsyncErrorState, buttonClass } from "@/components/ui";
 import { useEntriesChanged } from "@/lib/entries-bus";
@@ -24,7 +25,8 @@ function Month() {
   const { data: calendar, error, reload } = usePlan<Calendar>(`/v1/calendar?month=${month}`);
   const { change, error: changeError } = usePlanChange();
   const today = usePlanningDay(calendar?.date, reload);
-  // Confirming that a bond paid is an entry too.
+  const { pay, payDialog } = usePayBill();
+  // Paying a bill is an entry, and so is confirming that a bond paid.
   useEntriesChanged(reload);
   const [chosen, setChosen] = useState<string | null>(null);
   const [moving, setMoving] = useState<CalendarTask | null>(null);
@@ -78,10 +80,11 @@ function Month() {
       ) : null}
       <div className="monthColumns">
         <MonthGrid days={days} month={month} calendar={calendar} today={today} day={day} moving={moving !== null} onPick={pick} onDrop={(task, to) => void move(task, to)} />
-        {calendar ? <DayList day={day} calendar={calendar} today={today} change={change} onMove={(task) => { setMoving(task); focusDay(); }} />
+        {calendar ? <DayList day={day} calendar={calendar} today={today} change={change} onPay={pay} onMove={(task) => { setMoving(task); focusDay(); }} />
           : error ? <AsyncErrorState title="We couldn't load this month" description="Nothing has been lost. Check your connection and try again." onRetry={() => void reload()} />
             : <PlanSkeleton rows={3} />}
       </div>
+      {payDialog}
     </PlanPage>
   );
 }

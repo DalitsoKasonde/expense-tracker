@@ -1,5 +1,7 @@
 /** Projects, tasks, notes, goals, habits and weeks as the API sends them, and how they read on screen. */
 
+import type { Bill, CalendarBill } from "./bills";
+
 export type Area = "personal" | "work";
 export type TaskStatus = "todo" | "doing" | "done";
 export type ProjectStatus = "active" | "on_hold" | "done" | "archived";
@@ -119,7 +121,7 @@ export type CalendarMoney = {
 };
 
 /** One month, with the days of other months that share its first and last weeks. */
-export type Calendar = { date: string; month: string; tasks: CalendarTask[]; hasMoreTasks: boolean; projects: CalendarProject[]; money: CalendarMoney[] };
+export type Calendar = { date: string; month: string; tasks: CalendarTask[]; hasMoreTasks: boolean; projects: CalendarProject[]; money: CalendarMoney[]; /** Missing from an answer saved before the API sent it. */ bills?: CalendarBill[] };
 
 /** `week` is the date of its Monday. */
 export type WeekReview = { week: string; review: string; updatedAt: string | null };
@@ -138,6 +140,8 @@ export type TodayPlan = {
   photoId?: string | null;
   habits?: Habit[];
   days?: PlannedDay[];
+  /** Late, or due within days. */
+  bills?: Bill[];
 };
 
 export function stepsText({ doneStepCount, stepCount }: Pick<Goal, "doneStepCount" | "stepCount">) {

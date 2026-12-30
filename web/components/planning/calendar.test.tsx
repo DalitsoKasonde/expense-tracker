@@ -7,7 +7,7 @@ import { installTestStorage } from "@/lib/test-storage";
 
 const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), query: "" }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { id: "me", name: "Dalitso K" } }, status: "authenticated" }) }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useSearchParams: () => new URLSearchParams(mocks.query) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useSearchParams: () => new URLSearchParams(mocks.query), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 // A Tuesday.

@@ -19,6 +19,7 @@ export function SectionTabs() {
     const open = row?.querySelector('[aria-current="page"]');
     if (!row || !open) return;
     const [outer, inner] = [row.getBoundingClientRect(), open.getBoundingClientRect()];
+    if (inner.left >= outer.left && inner.left + inner.width <= outer.left + outer.width) return;
     row.scrollLeft += inner.left + inner.width / 2 - (outer.left + outer.width / 2);
   }, [section]);
 

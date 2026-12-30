@@ -5,10 +5,12 @@ import type { Route } from "next";
 import { useSession } from "next-auth/react";
 import { LoggingGapBanner } from "@/components/logging-gap-banner";
 import { TodayIcon } from "@/components/nav-icons";
+import { BillsSoon } from "@/components/planning/bills";
 import { DailyReadings } from "@/components/planning/daily-readings";
 import { DayHero } from "@/components/planning/day-hero";
 import { GoalRow } from "@/components/planning/goal-board";
 import { HabitTicks } from "@/components/planning/habits";
+import { usePayBill } from "@/components/planning/pay-bill";
 import { PlanAlert, PlanSection, PlanSkeleton, Progress } from "@/components/planning/plan-page";
 import { TaskRow, TodayToggle, type Change } from "@/components/planning/task-row";
 import { TodayScore, WeekBars } from "@/components/planning/week-progress";
@@ -22,10 +24,12 @@ import { usePlan, usePlanChange, usePlanningDay } from "@/lib/use-planning";
 export default function TodayPage() {
   const { data: session } = useSession();
   const { data: plan, error, loading, reload } = usePlan<TodayPlan>("/v1/today");
-  // Money put towards a goal shows on it.
+  // Money put towards a goal shows on it, and a bill that is paid goes.
   useEntriesChanged(reload);
   const { change, error: changeError } = usePlanChange();
   const day = usePlanningDay(plan?.date, reload);
+
+  const { pay, payDialog } = usePayBill();
 
   const summary = plan ? daySummary(plan) : error ? "Here is what can be shown." : "Getting your day ready.";
   const empty = plan && !plan.focus.length && !plan.overdue.length && !plan.dueToday.length && !plan.earlier.length;
@@ -49,6 +53,7 @@ export default function TodayPage() {
               </div>
             ) : null}
             {plan && !empty ? <DayTasks plan={plan} day={day} change={change} /> : null}
+            {plan?.bills?.length ? <BillsSoon bills={plan.bills} today={day} onPay={pay} /> : null}
           </div>
           {plan?.days || plan?.habits ? (
             <div className="grid grid-cols-1 content-start gap-7">
@@ -83,6 +88,7 @@ export default function TodayPage() {
           ) : null}
           <MoneyToday />
         </div>
+        {payDialog}
       </PageShell>
     </>
   );
