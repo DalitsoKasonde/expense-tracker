@@ -69,10 +69,19 @@ function Day({ day }: { day: NonNullable<DailyReadingsAnswer["day"]> }) {
           <p className="readingSource">World English Bible, so the words differ from those read at Mass. Whole verses are shown.</p>
         </article>
       ) : null}
+      {/* The translation read at Mass may be linked to, but not copied here. */}
+      <a className="planLink justify-self-start" href={massPage(day.date)} target="_blank" rel="noreferrer">
+        Read the Mass wording on Universalis<span className="sr-only"> (opens another website)</span>
+      </a>
       {/* Always there, because the theme is. */}
       {day.reflection ? <p className="readingSource">Theme written with AI for this app. It is not Church teaching.</p> : null}
     </>
   );
+}
+
+/** That day in the worldwide calendar, which is the one the readings follow. */
+function massPage(date: string) {
+  return `https://universalis.com/${date.replaceAll("-", "")}/mass.htm`;
 }
 
 function printed(reference: string) {
