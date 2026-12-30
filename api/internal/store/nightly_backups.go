@@ -89,3 +89,39 @@ func (s *AdminStore) ActiveSystemAdmins(ctx context.Context) ([]SystemAdmin, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[SystemAdmin])
 }
+
+// UncopiedBackup is a finished backup of which there is no copy elsewhere.
+type UncopiedBackup struct {
+	ID, FileName, Checksum string
+}
+
+// UncopiedBackups lists them newest first: if only one can be copied before
+// something goes wrong, that is the one to have.
+func (s *AdminStore) UncopiedBackups(ctx context.Context) ([]UncopiedBackup, error) {
+	rows, err := s.db.Query(ctx, `
+		select id::text, file_name, checksum_sha256 from backup_jobs
+		where status = 'completed' and copied_at is null and removed_at is null
+		  and file_name is not null and checksum_sha256 is not null
+		order by completed_at desc
+	`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[UncopiedBackup])
+}
+
+func (s *AdminStore) MarkBackupCopied(ctx context.Context, id string) error {
+	_, err := s.db.Exec(ctx, `update backup_jobs set copied_at = now() where id = $1`, id)
+	return err
+}
+
+// LastCopiedBackup is when the newest backup with a copy elsewhere was made or,
+// if none has one, when the oldest was. It is nil when there are no backups.
+func (s *AdminStore) LastCopiedBackup(ctx context.Context) (at *time.Time, copied bool, err error) {
+	err = s.db.QueryRow(ctx, `
+		select coalesce(max(completed_at) filter (where copied_at is not null), min(completed_at)),
+		       coalesce(bool_or(copied_at is not null), false)
+		from backup_jobs where status = 'completed'
+	`).Scan(&at, &copied)
+	return at, copied, err
+}

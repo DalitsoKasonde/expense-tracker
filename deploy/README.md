@@ -117,13 +117,48 @@ Each app stays fully isolated in its own compose project; the only shared
 things are the VM's resources and the one `traefik-public` network + Traefik
 instance.
 
+## Keeping copies of the backups elsewhere
+
+With this set up, every backup is also uploaded to storage at another company,
+within 15 minutes of being made. It is already encrypted, so that company cannot
+read it. The key given to this server can add files but not read or delete them,
+and locked files cannot be deleted by anyone who gets hold of it.
+
+These steps are for Backblaze B2, checked on 30 December 2026: the first 10 GB are
+free. Anything that understands S3 will do.
+
+1. **Check that `BACKUP_ENCRYPTION_KEY` is saved somewhere other than this
+   server.** Without it, no copy can ever be opened.
+2. Create an account and turn on two-step sign-in.
+3. Create a **private** bucket, with **Object Lock** on and a default retention of
+   30 days in **governance** mode. Compliance mode cannot be undone, even by you.
+4. Give the bucket a lifecycle rule that hides files 180 days after upload and
+   deletes them a day later. The server never deletes copies itself.
+5. Create an application key for that bucket only, with **Write Only** access.
+   Its secret is shown once.
+6. On the VM, add these to `.env.prod`. The endpoint is shown with the bucket.
+
+   ```bash
+   BACKUP_COPY_ENDPOINT=https://s3.<region>.backblazeb2.com
+   BACKUP_COPY_BUCKET=<bucket name>
+   BACKUP_COPY_KEY_ID=<keyID>
+   BACKUP_COPY_KEY=<applicationKey>
+   ```
+
+7. Restart the API with
+   `docker compose -f docker-compose.prod.yml -f docker-compose.deploy.yml up -d api`.
+   The backups already there are copied within 15 minutes. In the admin console,
+   Backups says which have a copy; `docker logs chuma-api` says why one does not.
+8. Download one from Backblaze's website and open it as described below. A copy that
+   has never been opened is not yet a backup.
+
 ## Restoring a backup
 
 The API makes a backup every night after 02:00 in Lusaka, and the admin console
 makes one on request. Of the nightly ones it keeps the last 7 nights, 4 weeks and
 6 months; it never deletes one made by hand. It makes none when that would leave
 less than 1 GB of disk free. They are encrypted files in the API's
-`expenses_backups` volume, on this server only. Opening one takes the `BACKUP_ENCRYPTION_KEY` it was
+`expenses_backups` volume. Unless copies are set up as below, they are on this server only. Opening one takes the `BACKUP_ENCRYPTION_KEY` it was
 made with. CI makes a backup with the PostgreSQL tools from this image, restores
 it and compares every table, index and constraint. The server commands below are
 not run by CI, so rehearse them once before you need them.

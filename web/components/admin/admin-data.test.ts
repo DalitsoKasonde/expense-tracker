@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupProblem, describeInvitation, formatDay, type Invitation } from "./admin-data";
+import { backupCopies, backupProblem, describeInvitation, formatDay, type Invitation } from "./admin-data";
 
 const base: Invitation = {
   id: "inv-1",
@@ -97,5 +97,24 @@ describe("backupProblem", () => {
   it("waits for the first one while it is being made", () => {
     expect(backupProblem([], now)).toMatch(/ever been taken/);
     expect(backupProblem([job("running", "2026-12-30T07:59:00Z")], now)).toBeNull();
+  });
+});
+
+describe("backupCopies", () => {
+  const job = (completedAt: string, copiedAt: string | null) =>
+    ({ id: completedAt, status: "completed", requestedAt: completedAt, completedAt, copiedAt }) as Parameters<typeof backupCopies>[0][number];
+
+  it("says when losing the server would lose every backup", () => {
+    expect(backupCopies([job("2026-12-30T00:00:00Z", null)])).toContain("on the server only");
+  });
+
+  it("dates the newest backup that has a copy, not the newest backup or the latest upload", () => {
+    const text = backupCopies([
+      job("2026-12-30T10:00:00Z", null),
+      job("2026-12-26T10:00:00Z", "2026-12-29T10:00:00Z"),
+      job("2026-12-28T10:00:00Z", "2026-12-28T10:05:00Z"),
+    ]);
+    expect(text).toContain("28");
+    expect(text).not.toMatch(/26 |29|30/);
   });
 });

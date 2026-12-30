@@ -26,6 +26,8 @@ export type BackupJob = {
   /** The night an automatic one was for. Missing for one made by hand. */
   scheduledFor?: string | null;
   removedAt?: string | null;
+  /** When a copy reached the storage away from the server. */
+  copiedAt?: string | null;
 };
 
 /** Longer than a late night, shorter than a missed one. Matches backupLate on the server. */
@@ -40,6 +42,14 @@ export function backupProblem(backups: BackupJob[], now = Date.now()): string | 
   const last = Math.max(...finished);
   if (now - last > BACKUP_LATE_MS) return `No backup has finished since ${formatDate(new Date(last).toISOString())}.${reason}`;
   return backups[0].status === "failed" ? `The most recent backup failed${backups[0].errorMessage ? `: ${backups[0].errorMessage}` : ""}.` : null;
+}
+
+/** Whether losing the server would lose the backups too. */
+export function backupCopies(backups: BackupJob[]): string {
+  const made = backups.filter((job) => job.copiedAt).map((job) => new Date(job.completedAt ?? job.requestedAt).getTime());
+  return made.length
+    ? `The newest one with a copy away from the server is from ${formatDate(new Date(Math.max(...made)).toISOString())}.`
+    : "They are on the server only. If it is lost, they are lost with it.";
 }
 
 export type AuditLog = {

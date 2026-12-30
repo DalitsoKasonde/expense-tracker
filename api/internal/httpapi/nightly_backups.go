@@ -58,6 +58,14 @@ func (s *Server) StartBackupScheduler(ctx context.Context) {
 		}
 	}()
 	log.Printf("backup: nightly backups are on, after %02d:00 in Lusaka", backupHour)
+	switch on, err := s.config.BackupStorage.Configured(); {
+	case err != nil:
+		log.Printf("backup: copies away from this server are off: %v", err)
+	case on:
+		log.Print("backup: each one is copied away from this server")
+	default:
+		log.Print("backup: BACKUP_COPY_ENDPOINT is not set, so they are kept on this server only")
+	}
 }
 
 func (s *Server) runBackupPass(ctx context.Context, now time.Time) {
@@ -77,9 +85,13 @@ func (s *Server) runBackupPass(ctx context.Context, now time.Time) {
 			s.removeOldBackups(ctx)
 		}
 	}
+	s.copyBackups(ctx)
 	if local.Hour() >= digestSendHour {
 		if err := s.warnOfMissedBackup(ctx, now); err != nil {
 			log.Printf("backup: could not warn that one was missed: %v", err)
+		}
+		if err := s.warnOfMissedCopy(ctx, now); err != nil {
+			log.Printf("backup: could not warn that one was not copied: %v", err)
 		}
 	}
 }
@@ -144,32 +156,37 @@ func (s *Server) warnOfMissedBackup(ctx context.Context, now time.Time) error {
 	if err != nil || last == nil || now.Sub(*last) < backupLate {
 		return err
 	}
-	admins, err := s.admin.ActiveSystemAdmins(ctx)
-	if err != nil {
-		return err
-	}
 	since := "No backup has ever finished."
 	if finished {
 		since = "The last backup that finished was on " + last.In(lusakaLocation).Format("2 January 2006 at 15:04") + "."
 	}
-	subject := "Expenses has not been backed up"
+	return s.warnAdmins(ctx, now, "backup-missed", "Expenses has not been backed up", since,
+		since+" Anything entered since then exists only on the server.",
+		"Open Backups to see what went wrong and to make one now.")
+}
+
+// warnAdmins emails every administrator, once a day at most for each kind.
+func (s *Server) warnAdmins(ctx context.Context, now time.Time, kind, subject, summary string, paragraphs ...string) error {
+	admins, err := s.admin.ActiveSystemAdmins(ctx)
+	if err != nil {
+		return err
+	}
 	var problems []error
 	for _, admin := range admins {
+		blocks := []mail.Block{mail.Paragraph(greeting(admin.DisplayName))}
+		for _, paragraph := range paragraphs {
+			blocks = append(blocks, mail.Paragraph(paragraph))
+		}
 		err := s.mailer.send(ctx, outgoing{
 			UserID:    &admin.ID,
 			Recipient: admin.Email,
 			Kind:      store.EmailKindAdminAlert,
 			Subject:   subject,
-			DedupeKey: fmt.Sprintf("backup-missed:%s:%s", admin.ID, now.In(lusakaLocation).Format(time.DateOnly)),
+			DedupeKey: fmt.Sprintf("%s:%s:%s", kind, admin.ID, now.In(lusakaLocation).Format(time.DateOnly)),
 			Document: mail.Document{
-				Preheader: since,
+				Preheader: summary,
 				Heading:   subject,
-				Blocks: []mail.Block{
-					mail.Paragraph(greeting(admin.DisplayName)),
-					mail.Paragraph(since + " Anything entered since then exists only on the server."),
-					mail.Paragraph("Open Backups to see what went wrong and to make one now."),
-					mail.Button{Label: "Open Backups", URL: s.mailer.link("/admin/backups")},
-				},
+				Blocks:    append(blocks, mail.Button{Label: "Open Backups", URL: s.mailer.link("/admin/backups")}),
 			},
 		})
 		if err != nil && !errors.Is(err, store.ErrEmailAlreadySent) {
