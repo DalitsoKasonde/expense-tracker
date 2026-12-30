@@ -51,6 +51,17 @@ describe("Expenses navigation", () => {
     for (const link of screen.getAllByRole("link", { name: "Today" })) expect(link).not.toHaveAttribute("aria-current", "page");
   });
 
+  it("brings the open page's tab into view when the row is wider than the phone", () => {
+    mocks.path = "/habits";
+    const box = (left: number, width: number) => ({ left, width }) as DOMRect;
+    const measured = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.tagName === "NAV" ? box(0, 320) : box(this.getAttribute("aria-current") ? 303 : 0, 62);
+    });
+    render(<SectionTabs />);
+    expect(screen.getByRole("navigation", { name: "Your day" }).scrollLeft).toBe(174);
+    measured.mockRestore();
+  });
+
   it("keeps the money pages out of the sidebar until Money is open", () => {
     mocks.path = "/tasks";
     render(<><SidebarNav /><SectionTabs /></>);

@@ -57,7 +57,7 @@ export function WeekAhead({ week, today, change }: { week: Week; today: string; 
       {week.earlier.length ? (
         <div className="planNotice">
           <h3 className="planHeading">Left from earlier</h3>
-          <ul className="grid gap-3">
+          <ul className="grid grid-cols-1 gap-3">
             {week.earlier.map((task) => (
               <li key={task.id} {...dragged(task)} className="flex items-center justify-between gap-4">
                 <span className="min-w-0">
@@ -75,7 +75,7 @@ export function WeekAhead({ week, today, change }: { week: Week; today: string; 
           <li key={date} aria-label={dayName(date, today, "long")} className={[date === today ? "is-today" : "", over === date ? "is-over" : ""].join(" ").trim() || undefined} {...drop(date)}>
             <h3 className="weekDayName">{dayName(date, today, "long")}<span>{dayAndMonth(date)}</span></h3>
             {tasks.length ? (
-              <ul className="grid gap-2">
+              <ul className="grid grid-cols-1 gap-2">
                 {tasks.map((task) => (
                   <li key={task.id} className="card weekTask" {...dragged(task)}>
                     <span className="min-w-0">

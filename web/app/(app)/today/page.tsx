@@ -68,7 +68,7 @@ export default function TodayPage() {
           {plan?.projects.length ? <ActiveProjects plan={plan} /> : null}
           {plan?.notes.length ? (
             <PlanSection title="Recent notes" action={<Link href={"/notes" as Route} className="planLink">All</Link>}>
-              <ul className="grid gap-3">
+              <ul className="grid grid-cols-1 gap-3">
                 {plan.notes.slice(0, 3).map((note) => (
                   <li key={note.id}>
                     <Link href={`/notes/${note.id}` as Route} className="planTitleLink block truncate">{noteName(note)}</Link>
@@ -129,7 +129,7 @@ function DayTasks({ plan, day, change }: { plan: TodayPlan; day: string; change:
       {plan.earlier.length ? (
         <section className="planNotice" aria-label="Left from earlier">
           <h2 className="planHeading">Left from earlier</h2>
-          <ul className="grid gap-3">
+          <ul className="grid grid-cols-1 gap-3">
             {plan.earlier.map((task) => (
               <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <span className="min-w-0">
@@ -188,11 +188,11 @@ function TodayHabits({ habits, date, today, change }: { habits: Habit[]; /** The
 function ActiveProjects({ plan }: { plan: TodayPlan }) {
   return (
     <PlanSection title="Active projects" action={<Link href={"/projects" as Route} className="planLink">All</Link>}>
-      <ul className="grid gap-3">
+      <ul className="grid grid-cols-1 gap-3">
         {plan.projects.slice(0, 5).map((project) => {
           const total = project.openTaskCount + project.doneTaskCount;
           return (
-            <li key={project.id} className="grid gap-1">
+            <li key={project.id} className="grid grid-cols-1 gap-1">
               <span className="flex items-baseline justify-between gap-3">
                 <Link href={`/projects/${project.id}` as Route} className="planTitleLink min-w-0 truncate">{project.name}</Link>
                 <span className="shrink-0 text-xs text-on-surface-soft">{total ? `${project.doneTaskCount} of ${total} done` : "No tasks yet"}</span>
