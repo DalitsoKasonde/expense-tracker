@@ -553,6 +553,10 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		OriginEventID      *string `json:"originEventId"`
 		OriginEventType    *string `json:"originEventType"`
 		HistoricalBackfill bool    `json:"historicalBackfill"`
+		// The due date of a bill that this pays. Left out when empty, and last,
+		// so that entries without one are still recognised as above.
+		BillID      string `json:"billId,omitempty"`
+		BillDueDate string `json:"billDueDate,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -859,6 +863,13 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		result, err = s.transactions.CreateWithTx(r.Context(), dbTx, transaction)
 		if err != nil {
 			writeCreateEntryError(w, r, "transactions.create", "could not record the transaction", err)
+			return
+		}
+	}
+
+	if req.BillID != "" && entryKind == "expense_living" {
+		if err := s.planning.PayBill(r.Context(), dbTx, claims.UserID, req.BillID, req.BillDueDate, result.ID); err != nil {
+			writePlanningError(w, r, err)
 			return
 		}
 	}

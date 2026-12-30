@@ -19,6 +19,7 @@ import { buildCategoryRows, type Category } from "@/lib/category-tree";
 import { addYearsToDate, isPastDate, localDate } from "@/lib/date-terms";
 import { supportsHistoricalBackfill } from "@/lib/historical-entries";
 import { formatMoney } from "@/lib/format-money";
+import { billEntry, type BillToPay } from "@/lib/bills";
 import { spendableAccounts as filterSpendableAccounts } from "@/lib/spendable-accounts";
 import type { MarketStockDirectory } from "@/lib/market-data";
 import { useUserCurrency } from "@/lib/use-user-currency";
@@ -114,6 +115,8 @@ type AddEntryDialogProps = {
   initialReceivableAccountId?: string;
   initialCounterpartyName?: string;
   initialDestinationAccountId?: string;
+  /** Records this bill as paid, for as long as the entry is still spending. */
+  bill?: BillToPay;
   /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
   tabs?: ReactNode;
   /** Another tab of "Add" is showing: out of sight, with everything typed kept. */
@@ -122,7 +125,7 @@ type AddEntryDialogProps = {
   onTyped?: (typed: boolean) => void;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, tabs, aside = false, onTyped }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, bill, tabs, aside = false, onTyped }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -247,7 +250,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
         const givenDestination = (loadedAccounts ?? []).find((account) => account.id === initialDestinationAccountId);
         const openingAccount = givenDestination
           ? [rememberedForInitialKind, ...spendableLoadedAccounts].find((account) => account && account.id !== givenDestination.id && account.currency === givenDestination.currency)
-          : rememberedForInitialKind ?? defaultSourceAccount;
+          : spendableLoadedAccounts.find((account) => bill && account.id === bill.accountId) ?? rememberedForInitialKind ?? defaultSourceAccount;
         setFormData({
           transactionDate: localDate(),
           entryKind: initialEntryKind ?? "",
@@ -270,6 +273,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
           transactionFee: "0",
           note: "",
           historicalBackfill: false,
+          ...(bill ? billEntry(bill, openingAccount, loadedCategories ?? []) : {}),
         });
         // Closed, or started since this device last fetched its accounts. Filling
         // in some other account would send the money there unnoticed.
@@ -306,7 +310,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     return () => {
       ignore = true;
     };
-  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId]);
+  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, bill]);
 
   useEffect(() => {
     setFormData((current) =>
@@ -478,7 +482,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
   // Read on every render rather than memoised: it is one small localStorage
   // read, and "add another" must offer the category it has just remembered.
   const recentCategoryIds = recallCategoriesForEntryKind(formData.entryKind);
-  const canAddAnother = REPEATABLE_KINDS.includes(formData.entryKind as EntryKind);
+  const canAddAnother = !bill && REPEATABLE_KINDS.includes(formData.entryKind as EntryKind);
 
   /**
    * The account this kind of entry usually moves through.
@@ -817,6 +821,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
             note: formData.note || undefined,
             source: "manual",
             historicalBackfill: historicalBackfill || undefined,
+            ...(bill && formData.entryKind === "expense_living" ? { billId: bill.id, billDueDate: bill.dueDate } : {}),
             },
           });
         } catch (caught) {
@@ -880,7 +885,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
         <div className="mx-4 flex shrink-0 items-start justify-between gap-4 border-b border-outline py-4 sm:mx-6 sm:py-6">
           <div className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="add-entry-title" className="text-2xl font-semibold text-on-surface">{tabs ? "Add" : "Add entry"}</h2>
+              <h2 id="add-entry-title" className="text-2xl font-semibold text-on-surface">{bill ? `Pay "${bill.name}"` : tabs ? "Add" : "Add entry"}</h2>
               {tabs ? null : (
                 <span className="rounded-full bg-primary-softer px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] text-primary">
                   {formData.entryKind ? "Details" : "Choose type"}
@@ -889,7 +894,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
             </div>
             {tabs ? null : (
               <p className="text-sm text-on-surface-soft">
-                Record money movement, debt, or an investment in one flow.
+                {bill ? "Check the amount and account. Saving this marks the bill as paid." : "Record money movement, debt, or an investment in one flow."}
               </p>
             )}
           </div>

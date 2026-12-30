@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Bills: add rent, school fees or a subscription once, in Money. Each one shows on Today a week before it is due and in the Calendar, and Pay opens the entry already filled in. Deleting that entry makes the bill due again
 - On a phone: tapping a text box no longer makes an iPhone zoom in, small links such as Move and Remove are easier to tap, the tab you are on is always in view, and a long project name no longer runs off the side of Today
 - Administrators: each backup can also be copied, still encrypted, to storage at another company, so that losing the server does not lose the backups. Backups shows which ones have a copy, and you are emailed if copies stop. It needs an account there first (see deploy/README.md)
 - The Catholic readings of the day can be shown at the top of Today, with a short theme to think about. Turn them on in Settings › Preferences. They open in place, and the last ones you saw stay readable offline until the day ends. The text is the World English Bible, so the wording is not the same as at Mass; a link opens the Mass wording for that day on Universalis

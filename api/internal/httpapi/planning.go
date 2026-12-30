@@ -352,6 +352,38 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		return plan.UpdateWeekReview(ctx, userID, id, today(), input)
 	}))
 
+	findBill := func(ctx context.Context, userID, id string) (store.Bill, error) {
+		return plan.Bill(ctx, userID, id, today())
+	}
+	router.Get("/v1/bills", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		date := today()
+		bills, err := plan.Bills(r.Context(), userID, date)
+		return map[string]any{"date": date, "bills": bills}, err
+	}))
+	router.Post("/v1/bills", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.BillInput) (string, error) {
+		if err := normalizeBillCurrency(&input); err != nil {
+			return "", err
+		}
+		return plan.CreateBill(ctx, tx, userID, today(), input)
+	}, findBill))
+	router.Patch("/v1/bills/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.BillInput) (store.Bill, error) {
+		if err := normalizeBillCurrency(&input); err != nil {
+			return store.Bill{}, err
+		}
+		return plan.UpdateBill(ctx, userID, id, today(), input)
+	}))
+	router.Delete("/v1/bills/{id}", s.deletePlanned(plan.DeleteBill))
+	router.Post("/v1/bills/{id}/skip", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		skip, err := readBody[struct {
+			Date    string `json:"date"`
+			Skipped bool   `json:"skipped"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		return plan.SkipBill(r.Context(), userID, id, today(), skip.Date, skip.Skipped)
+	}))
+
 	router.Post("/v1/goal-savings", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.GoalSavingInput) (string, error) {
 		var err error
 		if input.Currency, err = normalizeCurrency(input.Currency); err != nil {
@@ -370,6 +402,18 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	router.Get("/v1/photos/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
 		return plan.Photo(r.Context(), userID, id)
 	}))
+}
+
+func normalizeBillCurrency(input *store.BillInput) error {
+	if input.Currency == nil {
+		return nil
+	}
+	currency, err := normalizeCurrency(*input.Currency)
+	if err != nil {
+		return badRequest{err}
+	}
+	input.Currency = &currency
+	return nil
 }
 
 // setPhoto takes a photo inside JSON like everything else, so signing in,

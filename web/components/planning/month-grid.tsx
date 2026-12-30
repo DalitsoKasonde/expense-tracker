@@ -10,8 +10,9 @@ const ROOM = 3;
 
 type Item = { id: string; name: string; look: string; task?: CalendarTask };
 
-function itemsOn(day: string, { tasks, projects, money }: Calendar, today: string): Item[] {
+function itemsOn(day: string, { tasks, projects, money, bills = [] }: Calendar, today: string): Item[] {
   return [
+    ...bills.filter((one) => one.day === day).map((one) => ({ id: `${one.billId} ${day}`, name: one.name, look: one.paid ? "is-finished" : day < today ? "is-late" : "is-money" })),
     ...money.filter((one) => one.day === day).map((one) => ({ id: one.id, name: one.name, look: "is-money" })),
     ...projects.filter((one) => one.day === day).map((one) => ({ id: one.id, name: `${one.name} due`, look: day < today ? "is-late" : "" })),
     ...tasks.filter((one) => one.day === day).map((task) => ({ id: task.id, name: task.title, look: task.status === "done" ? "is-finished" : isLate(task, today) ? "is-late" : "", task })),
