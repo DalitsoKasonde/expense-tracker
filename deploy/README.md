@@ -158,8 +158,8 @@ The API makes a backup every night after 02:00 in Lusaka, and the admin console
 makes one on request. Of the nightly ones it keeps the last 7 nights, 4 weeks and
 6 months; it never deletes one made by hand. It makes none when that would leave
 less than 1 GB of disk free. They are encrypted files in the API's
-`expenses_backups` volume. Unless copies are set up as below, they are on this server only. Opening one takes the `BACKUP_ENCRYPTION_KEY` it was
-made with. CI makes a backup with the PostgreSQL tools from this image, restores
+`expenses_backups` volume and, unless copies are set up as above, nowhere else.
+Opening one takes the `BACKUP_ENCRYPTION_KEY` it was made with. CI makes a backup with the PostgreSQL tools from this image, restores
 it and compares every table, index and constraint. The server commands below are
 not run by CI, so rehearse them once before you need them.
 
@@ -230,9 +230,33 @@ it. Never restore over the live one. Run everything on the VM in
    To go back, put the old database name and `IMAGE_TAG` back and run the last
    command again. Entries made meanwhile stay in the restored database.
 
-Without the server, `go run ./cmd/adminctl decrypt-backup <file> <new file>` in
-`api/` opens a backup with only the key in the environment. The result is not
-protected, so delete it afterwards.
+### When the server is gone
+
+A backup holds everything people entered, photos included. It does not hold
+`.env.prod`, so keep a copy of that file in a password manager: the encryption key
+is the one thing in it that cannot be replaced. A new `JWT_SECRET` and
+`NEXTAUTH_SECRET` only mean that everyone signs in again.
+
+1. Set up a new server with "One-time VM setup", "Shared PostgreSQL" and
+   "Deploying Expenses" above. Use the old `BACKUP_ENCRYPTION_KEY`, and leave the
+   `BACKUP_COPY_` settings empty for now, so that backups of the new, empty
+   database are not sent to join the real ones.
+2. Download the newest backup from the storage company's website, signed in as
+   yourself: the server's own key cannot read. Put it in a new folder on the server.
+3. Follow the steps above. In step 2, use that folder in place of the volume:
+   `--volume /path/to/folder:/backups:ro`.
+4. Once the app shows the right data, add the `BACKUP_COPY_` settings and start
+   the API again.
+
+To only look inside a backup, on any computer with Go and PostgreSQL 17, run
+`go run ./cmd/adminctl decrypt-backup <file> <new file>` in `api/`, with the key in
+the environment, then `pg_restore` into an empty local database. The decrypted
+file is not protected, so delete it and that database afterwards.
+
+This was rehearsed on 30 December 2026 on a Mac, with made-up data: the app made
+and uploaded a backup to a stand-in for the storage company, and the uploaded file
+alone brought back every transaction. It has not been done with Docker, on the
+server, or with a file from the real storage company.
 
 Rolling the app back to an older image does not undo database migrations, so a
 backup is the only way back from a bad one. The backup lists itself as still
@@ -246,8 +270,8 @@ running in the restored database; that is expected.
   trust-on-first-use and emits a warning on every run.
 - `.env.prod` is gitignored — create it by hand on the VM (or via your
   deploy pipeline's secrets), never commit it.
-- PostgreSQL data lives in the `postgres_data` Docker volume. Schedule an
-  encrypted off-host backup; a Droplet deletion also deletes VM-local copies.
+- PostgreSQL data lives in the `postgres_data` Docker volume. Deleting the
+  Droplet deletes it and the backups there, so set up copies elsewhere (above).
 - `letsencrypt/acme.json` holds live TLS private keys — back it up if you
   care about avoiding Let's Encrypt rate limits on a full VM rebuild, and
   never commit it (permissions must stay `600` or Traefik refuses to use it).
