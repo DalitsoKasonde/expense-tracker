@@ -20,6 +20,7 @@ const savedPreferences = {
   emailDigestFrequency: "off",
   emailMutedNotificationTypes: [] as string[],
   emailLoggingReminder: false,
+  emailBillReminder: false,
   startScreen: "today",
   dailyReadings: false,
 };
@@ -146,6 +147,22 @@ describe("PreferencesSettingsPage", () => {
     expect(mocks.apiCall).toHaveBeenLastCalledWith("/v1/user/preferences", {
       method: "PATCH",
       body: { ...savedPreferences, emailLoggingReminder: true },
+    });
+  });
+
+  it("saves the bill reminder choice", async () => {
+    await renderPage();
+
+    fireEvent.click(screen.getByLabelText(/Bill reminder email/));
+
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+      await Promise.resolve();
+    });
+
+    expect(mocks.apiCall).toHaveBeenLastCalledWith("/v1/user/preferences", {
+      method: "PATCH",
+      body: { ...savedPreferences, emailBillReminder: true },
     });
   });
 

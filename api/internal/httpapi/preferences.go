@@ -59,6 +59,7 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		EmailMutedNotificationTypes []string `json:"emailMutedNotificationTypes"`
 		// Optional: omitted by clients that predate it, which keeps the stored value.
 		EmailLoggingReminder *bool   `json:"emailLoggingReminder"`
+		EmailBillReminder    *bool   `json:"emailBillReminder"`
 		StartScreen          *string `json:"startScreen"`
 		DailyReadings        *bool   `json:"dailyReadings"`
 	}
@@ -112,6 +113,7 @@ func (s *Server) updateUserPreferences(w http.ResponseWriter, r *http.Request) {
 		// behind should still be able to save the rest of a person's settings.
 		EmailMutedNotificationTypes: validNotificationTypes(req.EmailMutedNotificationTypes),
 		EmailLoggingReminder:        req.EmailLoggingReminder,
+		EmailBillReminder:           req.EmailBillReminder,
 		StartScreen:                 req.StartScreen,
 		DailyReadings:               req.DailyReadings,
 	})
