@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReportsPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -95,6 +95,10 @@ async function renderReports() {
 }
 
 describe("ReportsPage", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     mocks.apiCall.mockReset();
     mocks.apiCall.mockImplementation((path: string) => {
@@ -128,18 +132,19 @@ describe("ReportsPage", () => {
   });
 
   it("charts only months that have already happened in the current year", async () => {
+    // A fixed day, because in January the only month so far is also the one the
+    // year highlights name, and its label is then on the page more often.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(year, 5, 15) });
     await renderReports();
 
-    const throughMonth = new Date().getMonth() + 1;
     // The matrix keeps all twelve columns, so only count labels outside table
     // headers: those come from the bar chart and the trend chart axis.
     const chartLabelsFor = (label: string) =>
       screen.queryAllByText(label).filter((element) => !element.closest("th"));
 
-    expect(chartLabelsFor(`M${throughMonth}`)).toHaveLength(2);
-    if (throughMonth < 12) {
-      expect(chartLabelsFor("M12")).toHaveLength(0);
-    }
+    expect(chartLabelsFor("M6")).toHaveLength(2);
+    expect(chartLabelsFor("M7")).toHaveLength(0);
+    expect(chartLabelsFor("M12")).toHaveLength(0);
   });
 
   it("exposes the balance trend as a labelled horizontal scroller on mobile", async () => {
