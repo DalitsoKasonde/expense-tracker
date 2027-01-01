@@ -1,5 +1,5 @@
 import { useSession } from "next-auth/react";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import {
   getCachedData,
   queuePendingTransaction,
@@ -179,21 +179,64 @@ async function performApiCall<T>(
   }
 }
 
+type Caller = { token: string; userId?: string };
+
+// For the whole page, not one component: a save started by something that has
+// since closed still has to be sent.
+let waitingForSession: ((caller: Caller) => void)[] = [];
+const readsUnderway = new Map<string, Promise<unknown>>();
+
+const isRead = (options?: ApiCallOptions) => !options?.method || options.method === "GET";
+const readKey = ({ token, userId }: Caller, path: string) => JSON.stringify([userId, token, path]);
+
+function callAs<T>(caller: Caller, path: string, options?: ApiCallOptions): Promise<T> {
+  const call = performApiCall<T>(caller.token, path, options, caller.userId);
+  if (isRead(options)) {
+    const key = readKey(caller, path);
+    const done = () => {
+      if (readsUnderway.get(key) === call) readsUnderway.delete(key);
+    };
+    readsUnderway.set(key, call);
+    call.then(done, done);
+  }
+  return call;
+}
+
 /**
  * Hook version for components - returns a function that can be called in useEffect/handlers
  * Automatically uses current session token
+ *
+ * On a fresh page load nobody knows yet who is signed in. A call made then waits
+ * to find out: sent at once it would be refused, and the page would show an error
+ * for something that is about to work.
  */
 export function useApiCall() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+  const token = session?.accessToken ?? "";
+  const userId = session?.user?.id;
+  // Signed out or offline counts as known: saved figures are still to be had.
+  const known = status !== "loading" || Boolean(session);
+
+  useEffect(() => {
+    if (!known) return;
+    const waiting = waitingForSession;
+    waitingForSession = [];
+    for (const go of waiting) go({ token, userId });
+  }, [known, token, userId]);
 
   return useCallback(
     async function boundApiCall<T>(
       path: string,
       options?: ApiCallOptions
     ): Promise<T> {
-      return performApiCall<T>(session?.accessToken ?? "", path, options, session?.user?.id);
+      if (known) return callAs<T>({ token, userId }, path, options);
+      const caller = await new Promise<Caller>((resolve) => waitingForSession.push(resolve));
+      // Most pages ask again once the session is known, so the same answer is
+      // usually on its way already.
+      const underway = isRead(options) ? readsUnderway.get(readKey(caller, path)) : undefined;
+      return underway ? (underway as Promise<T>) : callAs<T>(caller, path, options);
     },
-    [session?.accessToken, session?.user?.id]
+    [known, token, userId]
   );
 }
 
