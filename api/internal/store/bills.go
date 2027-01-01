@@ -74,6 +74,12 @@ func billDue(start time.Time, frequency string, n int) time.Time {
 	if months == 0 {
 		return start.AddDate(0, 0, 7*n)
 	}
+	return monthsAfter(start, months)
+}
+
+// monthsAfter keeps to the month it is meant to be in: a month after 31 January
+// is the last day of February, where AddDate would say 3 March.
+func monthsAfter(start time.Time, months int) time.Time {
 	first := time.Date(start.Year(), start.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
 	return first.AddDate(0, 0, min(start.Day(), first.AddDate(0, 1, -1).Day())-1)
 }

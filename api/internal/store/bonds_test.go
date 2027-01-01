@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateBondInputRejectsNegativePurchaseFee(t *testing.T) {
@@ -353,5 +354,17 @@ func TestBondInputProblemsAreValidationErrorsTheScreenCanShow(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "maturity date must be after the issue date") {
 		t.Fatalf("message = %q", err)
+	}
+}
+
+func TestABondIssuedOnThe31stKeepsPayingAtTheEndOfTheMonth(t *testing.T) {
+	day := func(value string) time.Time { parsed, _ := time.Parse(dateLayout, value); return parsed }
+	cashflows := buildBondCashflows("a", "", 100_000, 5_000, 2, day("2026-08-31"), day("2028-08-31"), day("2026-08-31"))
+	var days []string
+	for _, cashflow := range cashflows {
+		days = append(days, cashflow.ScheduledDate)
+	}
+	if got := strings.Join(days, " "); got != "2027-02-28 2027-08-31 2028-02-29 2028-08-31 2028-08-31" {
+		t.Errorf("payments on %s", got)
 	}
 }

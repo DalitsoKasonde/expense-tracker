@@ -7,13 +7,13 @@ import type { Crumb } from "@/components/ui";
 import {
   AsyncErrorState,
   Breadcrumbs,
-  Button,
   ConfirmationDialog,
   FormDialog,
   LoadingSkeleton,
   PageHeader,
   PageShell,
 } from "@/components/ui";
+import { BondPurchases, BondSchedule, BondSummary, isCoupon, type BondCashflow, type BondProjection } from "@/components/investments/bond-overview";
 import { ConfirmRedemptionDialog } from "@/components/investments/confirm-redemption-dialog";
 import { StockHeaderActions, StockManageBar, StockSummary } from "@/components/investments/stock-overview";
 import { useApiCall } from "@/lib/client-api";
@@ -32,38 +32,6 @@ import { formatMoney } from "@/lib/format-money";
 import { isPastDate } from "@/lib/date-terms";
 import type { MarketStockDirectory } from "@/lib/market-data";
 import { isSpendableAccount } from "@/lib/spendable-accounts";
-
-type BondCashflowProjection = {
-  id: string;
-  cashAccountId?: string;
-  eventType: string;
-  disposition: string;
-  scheduledDate: string;
-  paymentDate?: string | null;
-  grossAmountMinor: number;
-  taxAmountMinor: number;
-  netAmountMinor: number;
-  status: string;
-  destinationAssetId?: string | null;
-};
-
-interface BondProjection {
-  bond: {
-    cashAccountId: string;
-    principalMinor: number;
-    purchaseFeeMinor: number;
-    issueDate: string;
-    maturityDate: string;
-  };
-  totalProjectedPayoutMinor: number;
-  totalGrossCouponMinor: number;
-  totalCouponTaxMinor: number;
-  totalCouponMinor: number;
-  totalCashBalanceMinor: number;
-  totalReinvestedMinor: number;
-  cashflows: BondCashflowProjection[];
-  canCloseAsHistory?: boolean;
-}
 
 interface Account {
   id: string;
@@ -146,6 +114,7 @@ export default function AssetDetailPage() {
   const [projection, setProjection] = useState<BondProjection | null>(null);
   const [holding, setHolding] = useState<AssetHolding | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountsReady, setAccountsReady] = useState(false);
   const [dividends, setDividends] = useState<AssetTransaction[]>([]);
   const [equityDialog, setEquityDialog] = useState<EquityDialog>(null);
   const [actionStatus, setActionStatus] = useState("");
@@ -183,7 +152,7 @@ export default function AssetDetailPage() {
     dateChosen: false,
   });
   const [confirmingCashflowId, setConfirmingCashflowId] = useState("");
-  const [redemption, setRedemption] = useState<BondCashflowProjection | null>(null);
+  const [redemption, setRedemption] = useState<BondCashflow | null>(null);
   const [couponError, setCouponError] = useState("");
   const [couponForm, setCouponForm] = useState({
     grossAmount: "",
@@ -253,6 +222,7 @@ export default function AssetDetailPage() {
         ]);
         if (!ignore) {
           setAccounts(accountsResult ?? []);
+          setAccountsReady(true);
           setHolding(holdingResult);
           setDividends(
             (transactionResult ?? []).filter(
@@ -363,6 +333,10 @@ export default function AssetDetailPage() {
     setEditOpen(true);
   }
 
+  // A bond known by its code alone has nothing else to be called, so there is
+  // one box to change and the two are kept the same.
+  const namedByCode = asset?.assetClass === "bond" && asset.symbol === asset.name;
+
   async function saveInvestment(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!asset) return;
@@ -372,7 +346,7 @@ export default function AssetDetailPage() {
       await apiCallRef.current(`/v1/assets/${assetId}`, {
         method: "PATCH",
         body: {
-          name: editForm.name.trim(),
+          name: (namedByCode ? editForm.symbol : editForm.name).trim(),
           symbol: editForm.symbol.trim() || undefined,
           assetClass: asset.assetClass,
           currency: asset.currency,
@@ -423,7 +397,7 @@ export default function AssetDetailPage() {
     }
   }
 
-  function openCouponConfirmation(cashflow: BondCashflowProjection) {
+  function openCouponConfirmation(cashflow: BondCashflow) {
     const defaultCashAccountId =
       cashAccounts.find((account) => account.id === projection?.bond.cashAccountId)?.id ??
       cashAccounts[0]?.id ??
@@ -442,6 +416,21 @@ export default function AssetDetailPage() {
       historicalBackfill: false,
     });
   }
+
+  const openConfirmation = (cashflow: BondCashflow) => (isCoupon(cashflow) ? openCouponConfirmation(cashflow) : setRedemption(cashflow));
+
+  // The Bonds page links straight to one payment. The form needs the accounts
+  // to choose from, so it waits for them; and it is asked for once, so that
+  // neither a reload nor the next refresh brings it back.
+  useEffect(() => {
+    if (!projection || !accountsReady) return;
+    const wanted = new URLSearchParams(window.location.search).get("confirm");
+    if (!wanted) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    const cashflow = projection.cashflows.find(({ id, status }) => id === wanted && status === "projected");
+    if (cashflow) openConfirmation(cashflow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projection, accountsReady]);
 
   async function submitCouponConfirmation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -495,7 +484,12 @@ export default function AssetDetailPage() {
       );
       setProjection(nextProjection);
       setConfirmingCashflowId("");
-      setActionStatus("Coupon confirmed and recorded.");
+      const account = accounts.find(({ id }) => id === couponForm.cashAccountId);
+      setActionStatus(
+        couponHistoricalBackfill || !account
+          ? "Coupon confirmed and recorded."
+          : `Coupon recorded. ${formatMoney(grossAmountMinor - taxAmountMinor, asset?.currency ?? "ZMW")} is now in ${account.name}, to spend or reinvest as you like.`,
+      );
       reload();
     } catch (error) {
       setCouponError(error instanceof Error ? error.message : "Failed to confirm coupon");
@@ -703,7 +697,7 @@ export default function AssetDetailPage() {
           title={asset.name}
           subtitle={
             asset.assetClass === "bond"
-              ? "See what your bond is worth and when payments are due."
+              ? "What it pays you, and when."
               : "What you own, what it is worth, and what it has paid you."
           }
           actions={
@@ -714,7 +708,9 @@ export default function AssetDetailPage() {
                 pricing={loadingMarketQuote}
                 onGetMarketPrice={() => void refreshMarketPrice()}
               />
-            ) : undefined
+            ) : (
+              <Link href={`/investments/add?type=bond&mode=existing&bond=${assetId}`} className="btn btn-primary">Add to this bond</Link>
+            )
           }
         />
 
@@ -745,85 +741,25 @@ export default function AssetDetailPage() {
             />
             {actionError && equityDialog === null && !editOpen && !deleteOpen ? <p className="field-error" role="alert">{actionError}</p> : null}
           </>
+        ) : projection ? (
+          <>
+            <BondSummary projection={projection} currency={asset.currency} today={today()} />
+            <BondSchedule
+              cashflows={projection.cashflows}
+              currency={asset.currency}
+              today={today()}
+              stockNames={new Map(destinationStocks.map((item) => [item.assetId, item.name]))}
+              onConfirm={openConfirmation}
+            />
+            <BondPurchases purchases={projection.purchases} currency={asset.currency} />
+          </>
         ) : (
-        <div className="investmentOverview">
-          <section className="heroCard investmentValueCard">
-            <p className="sectionKicker">Principal value</p>
-            <h2 className="text-2xl font-bold my-2">
-              {formatMoney(projection?.bond.principalMinor ?? asset.currentValueMinor, asset.currency)}
-            </h2>
-            <p className="muted">The face value currently tracked for this bond.</p>
-            <div className="portfolioMiniGrid mt-4">
-                  <div className="metricCard">
-                    <span className="metricCardLabel">Total purchase cost</span>
-                    <strong className="metricCardValue">
-                      {formatMoney(
-                        projection
-                          ? projection.bond.principalMinor + projection.bond.purchaseFeeMinor
-                          : asset.investedAmountMinor,
-                        asset.currency,
-                      )}
-                    </strong>
-                    <span className="muted">Principal plus the purchase fee.</span>
-                  </div>
-                  <div className="metricCard">
-                    <span className="metricCardLabel">Projected net coupons</span>
-                    <strong className="metricCardValue">
-                      {projection ? formatMoney(projection.totalCouponMinor, asset.currency) : "—"}
-                    </strong>
-                    <span className="muted">Coupon income after withholding tax.</span>
-                  </div>
-                  <div className="metricCard">
-                    <span className="metricCardLabel">Projected total payout</span>
-                    <strong className="metricCardValue">
-                      {projection ? formatMoney(projection.totalProjectedPayoutMinor, asset.currency) : "—"}
-                    </strong>
-                    <span className="muted">Principal redemption plus net coupons.</span>
-                  </div>
-                  <div className="metricCard">
-                    <span className="metricCardLabel">Maturity date</span>
-                    <strong className="metricCardValue">
-                      {projection ? formatPurchaseDate(projection.bond.maturityDate) : "—"}
-                    </strong>
-                    <span className="muted">When the principal is due back.</span>
-                  </div>
-            </div>
+          <section className="card resourceBody">
+            <strong>Payment schedule unavailable</strong>
+            <span className="muted">
+              Bond payment details will appear here when they are available.
+            </span>
           </section>
-          <aside className="card investmentActionsCard">
-            <div>
-              <p className="sectionKicker">What would you like to do?</p>
-              <h2 className="sectionHeading">Manage {asset.name}</h2>
-            </div>
-            <div className="investmentActionList">
-              <Link
-                href={`/investments/add?type=bond&mode=existing&bond=${assetId}`}
-                className="investmentActionButton primary"
-              >
-                <span>Add to this bond</span>
-                <small>Record another purchase that increases the principal</small>
-              </Link>
-            </div>
-            <p className="muted">Review the payment schedule below and confirm each payment when it arrives.</p>
-            <button type="button" className="btn btn-ghost" onClick={openEditInvestment}>
-              Edit investment
-            </button>
-            <div className="border-t border-outline pt-4">
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={deleting}
-                onClick={() => {
-                  setActionError("");
-                  setDeleteOpen(true);
-                }}
-              >
-                Delete investment
-              </button>
-              <p className="muted mt-2">Only investments without later sales, dividends, reinvestments, or confirmed coupons can be deleted.</p>
-            </div>
-            {actionError && equityDialog === null ? <p className="field-error" role="alert">{actionError}</p> : null}
-          </aside>
-        </div>
         )}
 
         {asset.assetClass !== "bond" ? (
@@ -936,103 +872,24 @@ export default function AssetDetailPage() {
           </section>
         ) : null}
 
-        {asset.assetClass === "bond" ? projection ? (
-          <section className="card settingsListPanel">
-            <div className="sectionHeaderCopy">
-              <p className="sectionKicker">Bond ladder</p>
-              <h2 className="sectionHeading">Projected cash-flow schedule</h2>
+        {asset.assetClass === "bond" ? (
+          <section className="card" aria-label="Manage this bond">
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="btn btn-ghost" onClick={openEditInvestment}>Edit bond</button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deleting}
+                onClick={() => {
+                  setActionError("");
+                  setDeleteOpen(true);
+                }}
+              >
+                Delete bond
+              </button>
             </div>
-
-            <div className="statsGrid">
-              <div className="statCard">
-                <p className="muted">Purchase charge / fee</p>
-                <strong>{formatMoney(projection.bond.purchaseFeeMinor, asset.currency)}</strong>
-              </div>
-              <div className="statCard">
-                <p className="muted">Projected payout</p>
-                <strong>{formatMoney(projection.totalProjectedPayoutMinor, asset.currency)}</strong>
-              </div>
-              <div className="statCard">
-                <p className="muted">Gross coupons</p>
-                <strong>{formatMoney(projection.totalGrossCouponMinor, asset.currency)}</strong>
-              </div>
-              <div className="statCard">
-                <p className="muted">Withholding tax</p>
-                <strong>{formatMoney(projection.totalCouponTaxMinor, asset.currency)}</strong>
-              </div>
-              <div className="statCard">
-                <p className="muted">Net coupons</p>
-                <strong>{formatMoney(projection.totalCouponMinor, asset.currency)}</strong>
-              </div>
-              <div className="statCard">
-                <p className="muted">To cash balance</p>
-                <strong>{formatMoney(projection.totalCashBalanceMinor, asset.currency)}</strong>
-              </div>
-              <div className="statCard">
-                <p className="muted">Reinvested before cutoff</p>
-                <strong>{formatMoney(projection.totalReinvestedMinor, asset.currency)}</strong>
-              </div>
-            </div>
-
-            <div className="ledgerList mt-6">
-              {projection.cashflows.map((cashflow) => {
-                const destinationStock = destinationStocks.find(
-                  (item) => item.assetId === cashflow.destinationAssetId,
-                );
-                return (
-                  <div key={cashflow.id} className="ledgerRow historyRow">
-                    <div className="ledgerPrimary">
-                      <p className="ledgerTitle">{cashflow.eventType.replaceAll("_", " ")}</p>
-                      <div className="ledgerMeta">
-                        <span className="metaBadge">
-                          {cashflow.disposition === "historical_cash"
-                            ? "historical · no account adjustment"
-                            : cashflow.disposition.replaceAll("_", " ")}
-                        </span>
-                        <span className="muted">
-                          Scheduled {new Date(`${cashflow.scheduledDate}T00:00:00`).toLocaleDateString()}
-                        </span>
-                        {cashflow.paymentDate ? (
-                          <span className="muted">
-                            Paid {new Date(`${cashflow.paymentDate}T00:00:00`).toLocaleDateString()}
-                          </span>
-                        ) : null}
-                        {destinationStock ? <span className="metaBadge">{destinationStock.name}</span> : null}
-                      </div>
-                    </div>
-                    <div className="ledgerAmountBlock gap-1">
-                      <span className="ledgerAmount positive">{formatMoney(cashflow.netAmountMinor, asset.currency)}</span>
-                      {cashflow.taxAmountMinor > 0 ? (
-                        <span className="muted">
-                          Gross {formatMoney(cashflow.grossAmountMinor, asset.currency)} · tax{" "}
-                          {formatMoney(cashflow.taxAmountMinor, asset.currency)}
-                        </span>
-                      ) : null}
-                      <span className="muted">{cashflow.status}</span>
-                      {cashflow.eventType === "coupon" && cashflow.status === "projected" ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost mt-2"
-                          onClick={() => openCouponConfirmation(cashflow)}
-                        >
-                          Confirm coupon
-                        </button>
-                      ) : null}
-                      {cashflow.eventType === "principal_redemption" && cashflow.status === "projected" && cashflow.scheduledDate <= today() ? (
-                        <Button className="mt-2" onClick={() => setRedemption(cashflow)}>Confirm principal received</Button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
-          <section className="card resourceBody">
-            <strong>Payment schedule unavailable</strong>
-            <span className="muted">
-              Bond payment details will appear here when they are available.
-            </span>
+            <p className="muted mt-2">A bond can only be deleted while none of its payments are confirmed.</p>
+            {actionError && !editOpen && !deleteOpen ? <p className="field-error" role="alert">{actionError}</p> : null}
           </section>
         ) : null}
 
@@ -1083,7 +940,7 @@ export default function AssetDetailPage() {
                 ) : null}
               </div>
             ) : null}
-            <div className="field">
+            {namedByCode ? null : <div className="field">
               <label htmlFor="edit-investment-name">Investment name</label>
               <input
                 id="edit-investment-name"
@@ -1091,13 +948,14 @@ export default function AssetDetailPage() {
                 onChange={(event) => setEditForm((current) => ({ ...current, name: event.target.value }))}
                 required
               />
-            </div>
+            </div>}
             <div className="field">
-              <label htmlFor="edit-investment-symbol">{asset.assetClass === "bond" ? "Bond code (optional)" : "Ticker symbol (optional)"}</label>
+              <label htmlFor="edit-investment-symbol">{asset.assetClass === "bond" ? "Bond code" : "Ticker symbol (optional)"}</label>
               <input
                 id="edit-investment-symbol"
                 value={editForm.symbol}
                 onChange={(event) => setEditForm((current) => ({ ...current, symbol: event.target.value.toUpperCase() }))}
+                required={namedByCode}
               />
             </div>
             <div className="field">

@@ -16,8 +16,10 @@ import {
   rememberFeeForAccount,
 } from "@/lib/entry-preferences";
 import { buildCategoryRows, type Category } from "@/lib/category-tree";
-import { addYearsToDate, isPastDate, localDate } from "@/lib/date-terms";
+import { bondLabel, bondWithCode, emptyBondTerms, newBondRequest } from "@/lib/bond-form";
+import { isPastDate, localDate } from "@/lib/date-terms";
 import { supportsHistoricalBackfill } from "@/lib/historical-entries";
+import { AlreadyHeldBond, NewBondFields } from "@/components/investments/new-bond-fields";
 import { formatMoney } from "@/lib/format-money";
 import { billEntry, type BillToPay } from "@/lib/bills";
 import { spendableAccounts as filterSpendableAccounts } from "@/lib/spendable-accounts";
@@ -154,13 +156,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
   const [newInvestment, setNewInvestment] = useState({
     name: "",
     symbol: "",
-    couponRate: "",
-    issueDate: localDate(),
-    termYears: "1",
-    maturityDate: addYearsToDate(localDate(), 1),
-    purchaseFee: "0",
-    couponFrequency: "2",
-    reinvestmentCutoffDate: addYearsToDate(localDate(), 1),
+    ...emptyBondTerms(localDate()),
   });
 
   const [formData, setFormData] = useState({
@@ -286,13 +282,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
         setNewInvestment({
           name: "",
           symbol: "",
-          couponRate: "",
-          issueDate: localDate(),
-          termYears: "1",
-          maturityDate: addYearsToDate(localDate(), 1),
-          purchaseFee: "0",
-          couponFrequency: "2",
-          reinvestmentCutoffDate: addYearsToDate(localDate(), 1),
+          ...emptyBondTerms(localDate()),
         });
       } catch (loadError) {
         if (!ignore) {
@@ -434,10 +424,11 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
       : formData.entryKind === "debt_principal_payment"
       ? "Paid from"
       : formData.entryKind === "investment_buy" && investmentMode === "bond"
-        ? "Coupon and maturity account"
+        ? "Paid from, and paid back into"
         : formData.entryKind === "investment_buy"
           ? "Paid from account"
         : "Paid from";
+  const heldBond = formData.entryKind === "investment_buy" && investmentMode === "bond" ? bondWithCode(bonds, newInvestment.symbol) : undefined;
   const isBondPurchase = formData.entryKind === "investment_buy" && (investmentMode === "bond" || investmentMode === "bond_existing");
   const isStockPurchase = formData.entryKind === "investment_buy" && !isBondPurchase;
   const stockQuantity = Number.parseFloat(formData.quantity || "0") || 0;
@@ -629,29 +620,15 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
           },
         });
       } else if (formData.entryKind === "investment_buy" && investmentMode === "bond") {
-        const couponRate = Number.parseFloat(newInvestment.couponRate);
-        const purchaseFeeMinor = toMinor(newInvestment.purchaseFee);
-        const termYears = Number.parseInt(newInvestment.termYears, 10);
-        if (!newInvestment.name.trim()) throw new Error("Enter a bond name");
-        if (!Number.isFinite(couponRate) || couponRate < 0) throw new Error("Enter a valid coupon rate");
-        if (!Number.isInteger(termYears) || termYears <= 0) throw new Error("Enter a valid bond term");
-        if (purchaseFeeMinor < 0) throw new Error("Purchase fee cannot be negative");
         await apiCall("/v1/bonds", {
           method: "POST",
-          body: {
-            name: newInvestment.name.trim(),
-            symbol: newInvestment.symbol.trim() || undefined,
-            currency: formData.currency,
-            cashAccountId: historicalBackfill ? undefined : formData.accountId,
+          body: newBondRequest(newInvestment, {
+            code: newInvestment.symbol,
             principalMinor: amountMinor,
-            purchaseFeeMinor,
-            couponRateBps: Math.round(couponRate * 100),
-            issueDate: newInvestment.issueDate,
-            maturityDate: newInvestment.maturityDate,
-            couponFrequencyPerYear: Number.parseInt(newInvestment.couponFrequency, 10),
-            reinvestmentCutoffDate: newInvestment.reinvestmentCutoffDate,
-            historicalBackfill: historicalBackfill || undefined,
-          },
+            currency: formData.currency,
+            cashAccountId: formData.accountId,
+            historicalBackfill,
+          }),
         });
       } else if (formData.entryKind === "income_borrowed") {
         if (!formData.loanId) throw new Error("Please select a loan");
@@ -1017,7 +994,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                     </strong>
                     <span className="mt-1 block text-xs text-on-surface-soft">
                       {formData.entryKind === "investment_buy" && investmentMode === "bond"
-                        ? "This past bond will not reduce any cash account. Coupons and maturity stay projected until you confirm one against an account."
+                        ? "This past bond will not reduce any cash account. When a coupon is paid, you choose the account it went into."
                         : formData.entryKind === "loan_receivable_advance"
                           ? "This past loan will not reduce any current cash account. The amount owed to you will still be tracked."
                         : "This past entry will not reduce any cash account."}
@@ -1398,14 +1375,14 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                       <option value="">Select bond</option>
                       {bonds.map((bond) => (
                         <option key={bond.assetId} value={bond.assetId}>
-                          {bond.name}{bond.symbol ? ` (${bond.symbol})` : ""} · matures {bond.maturityDate} · {bond.currency}
+                          {bondLabel(bond)} · matures {bond.maturityDate} · {bond.currency}
                         </option>
                       ))}
                     </select>
                     {bonds.length === 0 ? (
                       <span className="muted">No government bonds exist yet. Choose New government bond to create your first holding.</span>
                     ) : (
-                      <span className="muted">The additional principal will update this bond&apos;s future coupons and maturity value.</span>
+                      <span className="muted">Coupons due from the day you buy go up, and so does what you get back at maturity.</span>
                     )}
                   </div>
                 ) : (
@@ -1443,16 +1420,16 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                         )}
                       </div>
                     ) : null}
-                    <div className="field">
-                      <label htmlFor="investmentName">{investmentMode === "bond" ? "Bond name" : "Company or fund name"}</label>
+                    {investmentMode === "stock" ? <div className="field">
+                      <label htmlFor="investmentName">Company or fund name</label>
                       <input id="investmentName" value={newInvestment.name} onChange={(event) => setNewInvestment((current) => ({ ...current, name: event.target.value }))} required />
-                    </div>
+                    </div> : null}
                   </>
                 )}
 
                 {investmentMode === "stock" || investmentMode === "bond" ? <div className="field">
-                  <label htmlFor="investmentSymbol">{investmentMode === "bond" ? "Bond code (optional)" : "Ticker symbol (optional)"}</label>
-                  <input id="investmentSymbol" value={newInvestment.symbol} onChange={(event) => setNewInvestment((current) => ({ ...current, symbol: event.target.value.toUpperCase() }))} />
+                  <label htmlFor="investmentSymbol">{investmentMode === "bond" ? "Bond code" : "Ticker symbol (optional)"}</label>
+                  <input id="investmentSymbol" value={newInvestment.symbol} onChange={(event) => setNewInvestment((current) => ({ ...current, symbol: event.target.value.toUpperCase() }))} required={investmentMode === "bond"} />
                 </div> : null}
 
                 {investmentMode === "existing" || investmentMode === "stock" ? <>
@@ -1467,100 +1444,13 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                     <input id="purchaseFee" type="number" min="0" step="0.01" value={newInvestment.purchaseFee} onChange={(event) => setNewInvestment((current) => ({ ...current, purchaseFee: event.target.value }))} />
                     <span className="muted">Total deducted: {formatMoney(toMinor(formData.amount) + bondPurchaseFeeMinor, formData.currency)}</span>
                   </div>
+                ) : heldBond ? (
+                  <AlreadyHeldBond onAdd={() => {
+                    setInvestmentMode("bond_existing");
+                    setFormData((current) => ({ ...current, assetId: heldBond.assetId, currency: heldBond.currency }));
+                  }} />
                 ) : <>
-                  <div className="splitFields">
-                    <div className="field"><label htmlFor="couponRate">Annual coupon rate (%)</label><input id="couponRate" type="number" min="0" step="0.01" value={newInvestment.couponRate} onChange={(event) => setNewInvestment((current) => ({ ...current, couponRate: event.target.value }))} required /></div>
-                    <div className="field"><label htmlFor="couponFrequency">Coupon frequency</label><select id="couponFrequency" value={newInvestment.couponFrequency} onChange={(event) => setNewInvestment((current) => ({ ...current, couponFrequency: event.target.value }))}><option value="1">Annually</option><option value="2">Semi-annually</option><option value="4">Quarterly</option><option value="12">Monthly</option></select></div>
-                  </div>
-                  <div className="splitFields">
-                    <div className="field">
-                      <label htmlFor="issueDate">Issue date</label>
-                      <input
-                        id="issueDate"
-                        type="date"
-                        value={newInvestment.issueDate}
-                        onChange={(event) =>
-                          setNewInvestment((current) => {
-                            const maturityDate = addYearsToDate(
-                              event.target.value,
-                              Number.parseInt(current.termYears, 10),
-                            );
-                            return {
-                              ...current,
-                              issueDate: event.target.value,
-                              maturityDate,
-                              reinvestmentCutoffDate:
-                                current.reinvestmentCutoffDate === current.maturityDate
-                                  ? maturityDate
-                                  : current.reinvestmentCutoffDate,
-                            };
-                          })
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="termYears">Term (years)</label>
-                      <input
-                        id="termYears"
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={newInvestment.termYears}
-                        onChange={(event) =>
-                          setNewInvestment((current) => {
-                            const maturityDate = addYearsToDate(
-                              current.issueDate,
-                              Number.parseInt(event.target.value, 10),
-                            );
-                            return {
-                              ...current,
-                              termYears: event.target.value,
-                              maturityDate,
-                              reinvestmentCutoffDate:
-                                current.reinvestmentCutoffDate === current.maturityDate
-                                  ? maturityDate
-                                  : current.reinvestmentCutoffDate,
-                            };
-                          })
-                        }
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="splitFields">
-                    <div className="field">
-                      <label htmlFor="maturityDate">Maturity date</label>
-                      {/* Editable for the same reason as on the add-investment
-                          page: the certificate's date wins over the term. */}
-                      <input
-                        id="maturityDate"
-                        type="date"
-                        min={newInvestment.issueDate}
-                        value={newInvestment.maturityDate}
-                        onChange={(event) =>
-                          setNewInvestment((current) => ({
-                            ...current,
-                            maturityDate: event.target.value,
-                            reinvestmentCutoffDate:
-                              current.reinvestmentCutoffDate === current.maturityDate
-                                ? event.target.value
-                                : current.reinvestmentCutoffDate,
-                          }))
-                        }
-                        required
-                      />
-                      <span className="muted">Filled in from the issue date and term. Change it if your bond certificate gives a different date.</span>
-                    </div>
-                    <div className="field">
-                      <label htmlFor="purchaseFee">Purchase charge / fee</label>
-                      <input id="purchaseFee" type="number" min="0" step="0.01" value={newInvestment.purchaseFee} onChange={(event) => setNewInvestment((current) => ({ ...current, purchaseFee: event.target.value }))} />
-                      <span className="muted">
-                        Total deducted: {formatMoney(toMinor(formData.amount) + bondPurchaseFeeMinor, formData.currency)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="field"><label htmlFor="reinvestmentCutoffDate">Stop reinvesting coupons</label><input id="reinvestmentCutoffDate" type="date" min={newInvestment.issueDate} max={newInvestment.maturityDate} value={newInvestment.reinvestmentCutoffDate} onChange={(event) => setNewInvestment((current) => ({ ...current, reinvestmentCutoffDate: event.target.value }))} required /><span className="muted">Coupons after this date and the principal redemption go to the selected account.</span></div>
+                  <NewBondFields terms={newInvestment} principalMinor={toMinor(formData.amount)} currency={formData.currency} onChange={(changed) => setNewInvestment((current) => ({ ...current, ...changed }))} />
                 </>}
               </div>
             ) : null}
@@ -1730,6 +1620,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                 className="btn btn-primary"
                 disabled={
                   loading ||
+                  Boolean(heldBond) ||
                   (sourceAccountRequired && availableSourceAccounts.length === 0) ||
                   (formData.entryKind === "investment_buy" && investmentMode === "existing" && stockAssets.length === 0) ||
                   (formData.entryKind === "investment_buy" && investmentMode === "bond_existing" && bonds.length === 0)

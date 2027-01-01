@@ -10,7 +10,9 @@ import {
 } from "@/components/ui";
 import { useApiCall } from "@/lib/client-api";
 import { supportedCurrencies } from "@/lib/currencies";
-import { addYearsToDate, isPastDate, localDate } from "@/lib/date-terms";
+import { bondLabel, bondWithCode, emptyBondTerms, newBondRequest } from "@/lib/bond-form";
+import { isPastDate, localDate } from "@/lib/date-terms";
+import { AlreadyHeldBond, NewBondFields } from "@/components/investments/new-bond-fields";
 import { formatMoney } from "@/lib/format-money";
 import type { MarketStockDirectory } from "@/lib/market-data";
 import { isSpendableAccount, spendableAccounts } from "@/lib/spendable-accounts";
@@ -84,13 +86,7 @@ export default function AddInvestmentPage() {
     fees: "0",
     purchaseDate: localDate(),
     principal: "",
-    couponRate: "",
-    issueDate: localDate(),
-    termYears: "1",
-    maturityDate: addYearsToDate(localDate(), 1),
-    bondFee: "0",
-    couponFrequency: "2",
-    reinvestmentCutoffDate: addYearsToDate(localDate(), 1),
+    ...emptyBondTerms(localDate()),
     note: "",
     historicalBackfill: false,
     cycleStart: localDate(),
@@ -134,6 +130,7 @@ export default function AddInvestmentPage() {
   );
   const selectedStock = stockAssets.find((asset) => asset.id === form.assetId);
   const selectedBond = bonds.find((bond) => bond.assetId === form.bondAssetId);
+  const heldBond = kind === "bond" && bondMode === "new" ? bondWithCode(bonds, form.symbol) : undefined;
   // A savings group opens its own savings account and is funded by transfers
   // afterwards, so it has no purchase, no funding account, and no backfill flag.
   const isSavingsGroup = kind === "group";
@@ -166,6 +163,8 @@ export default function AddInvestmentPage() {
     ])
       .then(([nextAccounts, nextTypes, nextAssets, nextBonds]) => {
         if (ignore) return;
+        // The first try can go out before the session is known and be refused.
+        setError("");
         const availableAccounts = spendableAccounts(nextAccounts ?? []);
         const availableStocks = (nextAssets ?? []).filter((asset) => asset.assetClass !== "bond");
         setAccounts(nextAccounts ?? []);
@@ -228,43 +227,6 @@ export default function AddInvestmentPage() {
 
   function update<K extends keyof typeof form>(name: K, value: (typeof form)[K]) {
     setForm((current) => ({ ...current, [name]: value }));
-  }
-
-  function updateBondIssueDate(issueDate: string) {
-    setForm((current) => {
-      const maturityDate = addYearsToDate(issueDate, Number.parseInt(current.termYears, 10));
-      const cutoffFollowedMaturity = current.reinvestmentCutoffDate === current.maturityDate;
-      return {
-        ...current,
-        issueDate,
-        maturityDate,
-        reinvestmentCutoffDate: cutoffFollowedMaturity ? maturityDate : current.reinvestmentCutoffDate,
-      };
-    });
-  }
-
-  // The term fills the maturity in, but a certificate's actual date wins: bonds
-  // settle on auction dates, so maturity is often not exactly N years on, and a
-  // wrong maturity moves every coupon and the redemption with it.
-  function updateBondMaturity(maturityDate: string) {
-    setForm((current) => ({
-      ...current,
-      maturityDate,
-      reinvestmentCutoffDate: current.reinvestmentCutoffDate === current.maturityDate ? maturityDate : current.reinvestmentCutoffDate,
-    }));
-  }
-
-  function updateBondTerm(termYears: string) {
-    setForm((current) => {
-      const maturityDate = addYearsToDate(current.issueDate, Number.parseInt(termYears, 10));
-      const cutoffFollowedMaturity = current.reinvestmentCutoffDate === current.maturityDate;
-      return {
-        ...current,
-        termYears,
-        maturityDate,
-        reinvestmentCutoffDate: cutoffFollowedMaturity ? maturityDate : current.reinvestmentCutoffDate,
-      };
-    });
   }
 
   async function ensureStockType() {
@@ -339,7 +301,7 @@ export default function AddInvestmentPage() {
 
   async function createBond() {
     const principalMinor = toMinor(form.principal);
-    const purchaseFeeMinor = toMinor(form.bondFee);
+    const purchaseFeeMinor = toMinor(form.purchaseFee);
     if (bondMode === "existing") {
       if (!form.bondAssetId) throw new Error("Select an existing government bond.");
       if (principalMinor <= 0 || purchaseFeeMinor < 0) {
@@ -359,31 +321,15 @@ export default function AddInvestmentPage() {
       return;
     }
 
-    const couponRate = Number.parseFloat(form.couponRate);
-    const termYears = Number.parseInt(form.termYears, 10);
-    if (principalMinor <= 0 || purchaseFeeMinor < 0 || !Number.isFinite(couponRate) || couponRate < 0) {
-      throw new Error("Enter a principal greater than zero, a non-negative fee, and a valid coupon rate.");
-    }
-    if (!Number.isInteger(termYears) || termYears <= 0 || !form.maturityDate) {
-      throw new Error("Enter a whole-number bond term greater than zero.");
-    }
-
     await apiCall("/v1/bonds", {
       method: "POST",
-      body: {
-        name: form.name,
-        symbol: form.symbol.trim() || undefined,
-        currency: form.currency,
-        cashAccountId: historicalBackfill ? undefined : form.accountId,
+      body: newBondRequest(form, {
+        code: form.symbol,
         principalMinor,
-        purchaseFeeMinor,
-        couponRateBps: Math.round(couponRate * 100),
-        issueDate: form.issueDate,
-        maturityDate: form.maturityDate,
-        couponFrequencyPerYear: Number.parseInt(form.couponFrequency, 10),
-        reinvestmentCutoffDate: form.reinvestmentCutoffDate,
-        historicalBackfill: historicalBackfill || undefined,
-      },
+        currency: form.currency,
+        cashAccountId: form.accountId,
+        historicalBackfill,
+      }),
     });
   }
 
@@ -448,7 +394,7 @@ export default function AddInvestmentPage() {
       else if (kind === "group") await createSavingsGroup();
       else if (kind === "pocket") await createSavingsPocket();
       else await createBond();
-      router.push(kind === "pocket" ? "/investments/savings-pockets" : "/investments");
+      router.push(kind === "pocket" ? "/investments/savings-pockets" : kind === "bond" ? "/investments/bonds" : "/investments");
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Failed to add investment");
@@ -547,14 +493,14 @@ export default function AddInvestmentPage() {
                 <option value="">Select bond</option>
                 {bonds.map((bond) => (
                   <option key={bond.assetId} value={bond.assetId}>
-                    {bond.name}{bond.symbol ? ` (${bond.symbol})` : ""} · matures {bond.maturityDate} · {bond.currency}
+                    {bondLabel(bond)} · matures {bond.maturityDate} · {bond.currency}
                   </option>
                 ))}
               </select>
               {!loadingOptions && bonds.length === 0 ? (
                 <span className="muted">No government bonds exist yet. Choose New bond to create your first holding.</span>
               ) : (
-                <span className="muted">The additional principal will update this bond&apos;s future coupons and maturity value.</span>
+                <span className="muted">Coupons due from the day you buy go up, and so does what you get back at maturity.</span>
               )}
             </div>
           ) : (
@@ -592,15 +538,13 @@ export default function AddInvestmentPage() {
                   )}
                 </div>
               ) : null}
-              <div className="field">
+              {kind === "bond" ? null : <div className="field">
                 <label htmlFor="name">
                   {kind === "stock"
                     ? "Company or fund name"
                     : kind === "pocket"
                       ? "Savings pocket name"
-                    : kind === "group"
-                      ? "Savings group name"
-                      : "Bond name"}
+                      : "Savings group name"}
                 </label>
                 <input
                   id="name"
@@ -611,21 +555,19 @@ export default function AddInvestmentPage() {
                       ? "e.g. ZCCM Investments Holdings"
                       : kind === "pocket"
                         ? "e.g. Patumba Pocket"
-                      : kind === "group"
-                        ? "e.g. Month-end chilimba"
-                        : "e.g. GRZ 15-year bond"
+                        : "e.g. Month-end chilimba"
                   }
                   required
                 />
-              </div>
+              </div>}
             </>
           )}
 
           <div className="splitFields">
             {(kind === "stock" && stockMode === "new") || (kind === "bond" && bondMode === "new") ? (
               <div className="field">
-                <label htmlFor="symbol">{kind === "stock" ? "Ticker symbol (optional)" : "Bond code (optional)"}</label>
-                <input id="symbol" value={form.symbol} onChange={(event) => update("symbol", event.target.value.toUpperCase())} placeholder={kind === "stock" ? "e.g. ZCCM-IH" : "e.g. GRZ-BOND"} />
+                <label htmlFor="symbol">{kind === "stock" ? "Ticker symbol (optional)" : "Bond code"}</label>
+                <input id="symbol" value={form.symbol} onChange={(event) => update("symbol", event.target.value.toUpperCase())} placeholder={kind === "stock" ? "e.g. ZCCM-IH" : "e.g. ZM1000007659"} required={kind === "bond"} />
               </div>
             ) : null}
             <div className="field">
@@ -659,14 +601,14 @@ export default function AddInvestmentPage() {
               <strong className="block text-sm text-on-surface">Funding account not required</strong>
               <span className="mt-1 block text-xs text-on-surface-soft">
                 {kind === "bond" && bondMode === "new"
-                  ? "This historical bond will not reduce a cash-account balance. Coupons and maturity stay projected until you confirm one against an account."
+                  ? "This historical bond will not reduce a cash-account balance. When a coupon is paid, you choose the account it went into."
                   : "This historical holding will not reduce a cash-account balance."}
               </span>
             </div>
           ) : (
             <div className="field">
               <label htmlFor="accountId">
-                {kind === "stock" || bondMode === "existing" ? "Paid from account" : "Coupon and maturity account"}
+                {kind === "stock" || bondMode === "existing" ? "Paid from account" : "Paid from, and paid back into"}
               </label>
               <select id="accountId" value={form.accountId} onChange={(event) => update("accountId", event.target.value)} required={accountRequired} disabled={loadingOptions || usableAccounts.length === 0}>
                 <option value="">Select an account</option>
@@ -813,15 +755,15 @@ export default function AddInvestmentPage() {
             </>
           ) : bondMode === "existing" ? (
             <>
-              <div className="splitFields">
+              <div className="splitFields items-start">
                 <div className="field">
                   <label htmlFor="principal">Additional principal ({form.currency})</label>
                   <input id="principal" type="number" min="0" step="0.01" value={form.principal} onChange={(event) => update("principal", event.target.value)} required />
                 </div>
                 <div className="field">
-                  <label htmlFor="bondFee">Purchase charge / fee ({form.currency})</label>
-                  <input id="bondFee" type="number" min="0" step="0.01" value={form.bondFee} onChange={(event) => update("bondFee", event.target.value)} />
-                  <span className="muted">Total deducted: {formatMoney(toMinor(form.principal) + toMinor(form.bondFee), form.currency)}</span>
+                  <label htmlFor="purchaseFee">Purchase charge / fee ({form.currency})</label>
+                  <input id="purchaseFee" type="number" min="0" step="0.01" value={form.purchaseFee} onChange={(event) => update("purchaseFee", event.target.value)} />
+                  <span className="muted">Total cost: {formatMoney(toMinor(form.principal) + toMinor(form.purchaseFee), form.currency)}</span>
                 </div>
               </div>
               <div className="field">
@@ -833,64 +775,22 @@ export default function AddInvestmentPage() {
                 <input id="note" value={form.note} onChange={(event) => update("note", event.target.value)} placeholder="Broker, auction, order reference, or context" />
               </div>
             </>
+          ) : heldBond ? (
+            <AlreadyHeldBond onAdd={() => { update("bondAssetId", heldBond.assetId); setBondMode("existing"); }} />
           ) : (
             <>
-              <div className="splitFields">
-                <div className="field">
-                  <label htmlFor="principal">Principal ({form.currency})</label>
-                  <input id="principal" type="number" min="0" step="0.01" value={form.principal} onChange={(event) => update("principal", event.target.value)} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="couponRate">Annual coupon rate (%)</label>
-                  <input id="couponRate" type="number" min="0" step="0.01" value={form.couponRate} onChange={(event) => update("couponRate", event.target.value)} required />
-                </div>
+              <div className="field">
+                <label htmlFor="principal">Amount invested ({form.currency})</label>
+                <input id="principal" type="number" min="0" step="0.01" value={form.principal} onChange={(event) => update("principal", event.target.value)} required />
+                <span className="field-hint">The principal: what you get back at maturity.</span>
               </div>
-              <div className="splitFields">
-                <div className="field">
-                  <label htmlFor="issueDate">Issue date</label>
-                  <input id="issueDate" type="date" value={form.issueDate} onChange={(event) => updateBondIssueDate(event.target.value)} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="termYears">Term (years)</label>
-                  <input id="termYears" type="number" min="1" step="1" value={form.termYears} onChange={(event) => updateBondTerm(event.target.value)} required />
-                </div>
-              </div>
-              <div className="splitFields">
-                <div className="field">
-                  <label htmlFor="maturityDate">Maturity date</label>
-                  <input id="maturityDate" type="date" value={form.maturityDate} min={form.issueDate} onChange={(event) => updateBondMaturity(event.target.value)} required />
-                  <span className="muted">Filled in from the issue date and term. Change it if your bond certificate gives a different date.</span>
-                </div>
-                <div className="field">
-                  <label htmlFor="bondFee">Purchase charge / fee ({form.currency})</label>
-                  <input id="bondFee" type="number" min="0" step="0.01" value={form.bondFee} onChange={(event) => update("bondFee", event.target.value)} />
-                  <span className="muted">
-                    Total deducted: {formatMoney(toMinor(form.principal) + toMinor(form.bondFee), form.currency)}
-                  </span>
-                </div>
-              </div>
-              <div className="splitFields">
-                <div className="field">
-                  <label htmlFor="couponFrequency">Coupon frequency</label>
-                  <select id="couponFrequency" value={form.couponFrequency} onChange={(event) => update("couponFrequency", event.target.value)}>
-                    <option value="1">Annually</option>
-                    <option value="2">Semi-annually</option>
-                    <option value="4">Quarterly</option>
-                    <option value="12">Monthly</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="reinvestmentCutoffDate">Stop reinvesting coupons</label>
-                  <input id="reinvestmentCutoffDate" type="date" value={form.reinvestmentCutoffDate} min={form.issueDate} max={form.maturityDate} onChange={(event) => update("reinvestmentCutoffDate", event.target.value)} required />
-                </div>
-              </div>
-              <p className="muted">Coupons before the cutoff are projected as reinvested. Later coupons and the principal redemption flow to the selected account.</p>
+              <NewBondFields terms={form} principalMinor={toMinor(form.principal)} currency={form.currency} onChange={(changed) => setForm((current) => ({ ...current, ...changed }))} />
             </>
           )}
 
           {error ? <p className="field-error" role="alert">{error}</p> : null}
 
-          <button type="submit" className="btn btn-primary" disabled={saving || loadingOptions || (accountRequired && usableAccounts.length === 0) || (kind === "stock" && stockMode === "existing" && stockAssets.length === 0) || (kind === "bond" && bondMode === "existing" && bonds.length === 0)}>
+          <button type="submit" className="btn btn-primary" disabled={saving || loadingOptions || Boolean(heldBond) || (accountRequired && usableAccounts.length === 0) || (kind === "stock" && stockMode === "existing" && stockAssets.length === 0) || (kind === "bond" && bondMode === "existing" && bonds.length === 0)}>
             {saving
               ? "Saving..."
               : isSavingsGroup

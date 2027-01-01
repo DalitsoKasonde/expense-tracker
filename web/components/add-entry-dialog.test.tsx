@@ -263,17 +263,18 @@ describe("AddEntryDialog", () => {
 
     expect(screen.getByRole("button", { name: "New stock" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "New government bond" }));
-    expect(screen.getByLabelText("Bond name")).toBeInTheDocument();
-    expect(screen.getByLabelText("Annual coupon rate (%)")).toBeInTheDocument();
-    expect(screen.getByLabelText("Purchase charge / fee")).toBeInTheDocument();
+    expect(screen.getByLabelText("Bond code")).toBeRequired();
+    expect(screen.queryByLabelText(/name|coupon rate|term|reinvest/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Purchase charge / fee (ZMW)")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Issue date"), { target: { value: "2026-01-01" } });
-    fireEvent.change(screen.getByLabelText("Term (years)"), { target: { value: "3" } });
-    expect(screen.getByLabelText("Maturity date")).toHaveValue("2029-01-01");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-01-01" } });
+    expect(screen.getByLabelText("Maturity date")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Maturity date"), { target: { value: "2029-01-01" } });
+    expect(screen.getByText("3 years.")).toBeInTheDocument();
     expect(screen.queryByText("Create an asset first")).not.toBeInTheDocument();
   });
 
-  it("saves the maturity date from the certificate when it is not exactly the term", async () => {
+  it("saves a bond from its code, its coupon and its dates", async () => {
     mocks.apiCall.mockImplementation((path: string) => {
       if (path === "/v1/accounts") return Promise.resolve([{ id: "account-1", name: "Bank", accountClass: "asset", currency: "ZMW" }]);
       return Promise.resolve([]);
@@ -281,11 +282,11 @@ describe("AddEntryDialog", () => {
     render(<AddEntryDialog open onClose={vi.fn()} initialEntryKind="investment_buy" />);
     fireEvent.click(await screen.findByRole("button", { name: "New government bond" }));
 
-    fireEvent.change(screen.getByLabelText("Bond name"), { target: { value: "GRZ 3 year bond" } });
+    fireEvent.change(screen.getByLabelText("Bond code"), { target: { value: "zm1000007659" } });
     fireEvent.change(screen.getByLabelText("Principal"), { target: { value: "10000" } });
-    fireEvent.change(screen.getByLabelText("Annual coupon rate (%)"), { target: { value: "13" } });
-    fireEvent.change(screen.getByLabelText("Issue date"), { target: { value: "2026-01-01" } });
-    fireEvent.change(screen.getByLabelText("Term (years)"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Coupon each time, before tax (ZMW)"), { target: { value: "650" } });
+    expect(screen.getByText("That is 13.00% a year.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-01-01" } });
     // Auction settlement moves real maturities off the round date.
     fireEvent.change(screen.getByLabelText("Maturity date"), { target: { value: "2029-01-19" } });
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
@@ -293,7 +294,14 @@ describe("AddEntryDialog", () => {
     await waitFor(() =>
       expect(mocks.apiCall).toHaveBeenCalledWith("/v1/bonds", {
         method: "POST",
-        body: expect.objectContaining({ maturityDate: "2029-01-19", reinvestmentCutoffDate: "2029-01-19" }),
+        body: expect.objectContaining({
+          name: "ZM1000007659",
+          symbol: "ZM1000007659",
+          couponAmountMinor: 65_000,
+          maturityDate: "2029-01-19",
+          // Nothing is counted as reinvested from the first day.
+          reinvestmentCutoffDate: "2026-01-01",
+        }),
       }),
     );
   });
@@ -398,7 +406,12 @@ describe("AddEntryDialog", () => {
 
     render(<AddEntryDialog open onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "I bought an investment" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Existing government bond" }));
+    // Bought again, and entered as if it were new.
+    fireEvent.click(await screen.findByRole("button", { name: "New government bond" }));
+    fireEvent.change(screen.getByLabelText("Bond code"), { target: { value: "GRZ-3Y" } });
+    expect(await screen.findByText(/You already have this bond/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save entry" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add to this bond" }));
 
     expect(screen.getByLabelText("Government bond")).toHaveValue("bond-1");
     fireEvent.change(screen.getByLabelText("Principal"), { target: { value: "1000" } });
@@ -504,10 +517,10 @@ describe("AddEntryDialog", () => {
     await screen.findByRole("heading", { name: "Investment" });
     fireEvent.click(screen.getByRole("button", { name: "New government bond" }));
 
-    fireEvent.change(screen.getByLabelText("Bond name"), { target: { value: "2019 GRZ bond" } });
-    fireEvent.change(screen.getByLabelText("Annual coupon rate (%)"), { target: { value: "13" } });
-    fireEvent.change(screen.getByLabelText("Issue date"), { target: { value: "2019-06-01" } });
-    fireEvent.change(screen.getByLabelText("Term (years)"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Bond code"), { target: { value: "ZM2019" } });
+    fireEvent.change(screen.getByLabelText("Coupon each time, before tax (ZMW)"), { target: { value: "650" } });
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2019-06-01" } });
+    fireEvent.change(screen.getByLabelText("Maturity date"), { target: { value: "2022-06-01" } });
     fireEvent.change(screen.getByLabelText("Principal"), { target: { value: "10000" } });
 
     // The bond used to demand a coupon account even when historical, which
@@ -517,7 +530,7 @@ describe("AddEntryDialog", () => {
         name: /record as historical without a funding account/i,
       }),
     );
-    expect(screen.queryByLabelText("Coupon and maturity account")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Paid from, and paid back into")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
 
@@ -525,7 +538,7 @@ describe("AddEntryDialog", () => {
       expect(mocks.apiCall).toHaveBeenCalledWith("/v1/bonds", {
         method: "POST",
         body: expect.objectContaining({
-          name: "2019 GRZ bond",
+          name: "ZM2019",
           issueDate: "2019-06-01",
           cashAccountId: undefined,
           historicalBackfill: true,

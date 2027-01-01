@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Breadcrumbs, EmptyState, LoadingSkeleton, Money, PageHeader, PageShell } from "@/components/ui";
+import { BondPaymentsDue, type BondPayment } from "@/components/investments/bond-overview";
 import { BondHighlightsCard } from "@/components/investments/bond-highlights";
 import { InvestingHabitCard } from "@/components/investments/investing-habit-card";
+import { shortDate } from "@/components/investments/highlights";
 import { useApiCall } from "@/lib/client-api";
 import { localDate } from "@/lib/date-terms";
 import { formatMoney } from "@/lib/format-money";
@@ -74,6 +76,8 @@ export default function BondsDashboardPage() {
   // Distinguished from "no coupons yet": showing a confident zero when the
   // request failed would misreport income.
   const [summaryFailed, setSummaryFailed] = useState(false);
+  const [paymentsFailed, setPaymentsFailed] = useState(false);
+  const [payments, setPayments] = useState<BondPayment[] | null>(null);
   const { activity, setTargets } = useInvestmentActivity();
   const { currency: userCurrency } = useUserCurrency();
 
@@ -86,6 +90,24 @@ export default function BondsDashboardPage() {
       // Dates are supporting detail; the holdings themselves still render
       // without them, so a failure here does not block the page.
       .catch(() => undefined);
+    return () => {
+      ignore = true;
+    };
+  }, [apiCall]);
+
+  useEffect(() => {
+    let ignore = false;
+    void apiCall<BondPayment[]>("/v1/bonds/payments")
+      .then((result) => {
+        if (ignore) return;
+        setPayments(result ?? []);
+        // The first try can go out before the session is known and be refused.
+        setPaymentsFailed(false);
+      })
+      // Said on the page: silence would read as nothing being due.
+      .catch(() => {
+        if (!ignore) setPaymentsFailed(true);
+      });
     return () => {
       ignore = true;
     };
@@ -122,6 +144,11 @@ export default function BondsDashboardPage() {
     () => (data?.assets ?? []).filter((asset) => asset.assetClass === "bond").sort((a, b) => b.currentValueMinor - a.currentValueMinor),
     [data?.assets],
   );
+  const nextByAsset = useMemo(() => {
+    const next = new Map<string, BondPayment>();
+    for (const payment of payments ?? []) if (!payment.due && !next.has(payment.assetId)) next.set(payment.assetId, payment);
+    return next;
+  }, [payments]);
   const totals = useMemo(() => {
     const byCurrency = new Map<string, { value: number; cost: number }>();
     for (const bond of bonds) {
@@ -134,15 +161,17 @@ export default function BondsDashboardPage() {
     return [...byCurrency.entries()];
   }, [bonds]);
 
+  const today = activity?.asOf ?? localDate();
+
   if (loading) return <PageShell><LoadingSkeleton className="h-10" /><LoadingSkeleton className="h-40" /><LoadingSkeleton className="h-64" /></PageShell>;
 
   return (
     <PageShell>
       <Breadcrumbs items={[{ label: "Portfolio", href: "/investments" }, { label: "Government bonds" }]} />
       <PageHeader
-        eyebrow="Bond dashboard"
+        eyebrow="Portfolio"
         title="Government bonds"
-        subtitle="Manage principal, coupon payments, reinvestment, and maturity from one focused dashboard."
+        subtitle="What is due, what comes next and what each bond has paid you."
         actions={<Link href="/investments/add?type=bond" className="btn btn-primary">Add bond</Link>}
       />
 
@@ -150,6 +179,41 @@ export default function BondsDashboardPage() {
         <EmptyState title="No government bonds yet" description="Add a bond to track its principal, coupons, and maturity." action={<Link href="/investments/add?type=bond" className="btn btn-primary">Add bond</Link>} />
       ) : (
         <>
+          {paymentsFailed ? <p className="card text-sm text-on-surface-soft" role="status">We couldn&apos;t check which payments are due. Reload to try again.</p> : null}
+          <BondPaymentsDue payments={payments ?? []} />
+
+          <section className="card card-flush overflow-hidden">
+            <div className="border-b border-outline p-5"><h2 className="font-semibold text-on-surface">Your bonds</h2></div>
+            <ul>
+              {bonds.map((bond) => {
+                const dates = datesByAsset.get(bond.assetId);
+                const next = nextByAsset.get(bond.assetId);
+                const matures = dates ? formatMonth(dates.maturityDate) : "";
+                return (
+                <li key={bond.assetId} className="border-b border-outline last:border-0">
+                  <Link href={`/investments/${bond.assetId}`} className="flex items-start justify-between gap-4 px-5 py-4 hover:bg-surface-soft">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-on-surface">{bond.name}</p>
+                      <p className="mt-1 text-xs text-on-surface-soft">
+                        {[
+                          bond.symbol && bond.symbol !== bond.name ? bond.symbol : "",
+                          next ? `Next payment ${formatMoney(next.netAmountMinor, next.currency)} on ${shortDate(next.scheduledDate)}` : "",
+                          matures ? `${(dates as BondPosition).maturityDate <= today ? "Matured" : "Matures"} ${matures}` : "",
+                        ].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    {bond.hasPosition ? (
+                      <div className="shrink-0 text-right">
+                        <p className="font-semibold tabular-nums text-on-surface">{formatMoney(bond.currentValueMinor, bond.currency)}</p>
+                      </div>
+                    ) : <span className="shrink-0 text-sm text-on-surface-soft">Nothing invested yet</span>}
+                  </Link>
+                </li>
+                );
+              })}
+            </ul>
+          </section>
+
           <section className="grid gap-4 sm:grid-cols-2" aria-label="Bond portfolio summary">
             {totals.map(([currency, total]) => {
               const summary = summaryByCurrency.get(currency);
@@ -228,7 +292,6 @@ export default function BondsDashboardPage() {
           </section>
 
           {totals.map(([currency]) => {
-            const today = activity?.asOf ?? localDate();
             const currencyBonds = bonds
               .filter((bond) => bond.hasPosition && bond.currency === currency)
               .map((bond) => {
@@ -269,40 +332,6 @@ export default function BondsDashboardPage() {
               </div>
             );
           })}
-
-          <section className="card card-flush overflow-hidden">
-            <div className="border-b border-outline p-5"><h2 className="font-semibold text-on-surface">Bond holdings</h2></div>
-            <ul>
-              {bonds.map((bond) => {
-                const dates = datesByAsset.get(bond.assetId);
-                const issued = dates ? formatMonth(dates.issueDate) : "";
-                const awaitingPrincipal = data?.redemptionsDue?.some((due) => due.assetId === bond.assetId);
-                const matures = dates ? formatMonth(dates.maturityDate) : "";
-                return (
-                <li key={bond.assetId} className="border-b border-outline last:border-0">
-                  <Link href={`/investments/${bond.assetId}`} className="flex items-start justify-between gap-4 px-5 py-4 hover:bg-surface-soft">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-on-surface">{bond.name}</p>
-                      <p className="mt-1 text-xs text-on-surface-soft">
-                        {[
-                          bond.symbol || "Government bond",
-                          issued ? `Bought ${issued}` : "",
-                          awaitingPrincipal ? "Matured, confirm principal received" : matures ? `Matures ${matures}` : "",
-                        ].filter(Boolean).join(" · ")}
-                      </p>
-                    </div>
-                    {bond.hasPosition ? (
-                      <div className="shrink-0 text-right">
-                        <p className="font-semibold tabular-nums text-on-surface">{formatMoney(bond.currentValueMinor, bond.currency)}</p>
-                        <p className="mt-1 text-xs text-on-surface-soft">Principal {formatMoney(bond.investedAmountMinor, bond.currency)}</p>
-                      </div>
-                    ) : <span className="shrink-0 text-sm text-on-surface-soft">Nothing invested yet</span>}
-                  </Link>
-                </li>
-                );
-              })}
-            </ul>
-          </section>
         </>
       )}
     </PageShell>

@@ -69,6 +69,10 @@ type UnifiedDashboard struct {
 	// RedemptionsDue covers every currency: a dollar bond needs confirming even
 	// when the dashboard is being read in kwacha.
 	RedemptionsDue []DashboardRedemption `json:"redemptionsDue"`
+	// BondPaymentsDue is how many coupons and repayments wait to be confirmed.
+	// A coupon stops counting after a month: someone who added an old bond and
+	// never means to confirm its past coupons should not be asked every day.
+	BondPaymentsDue int `json:"bondPaymentsDue"`
 }
 
 type UnifiedDashboardStore struct {
@@ -311,6 +315,17 @@ func (s *UnifiedDashboardStore) Get(ctx context.Context, userID, currency string
 		dashboard.RedemptionsDue = append(dashboard.RedemptionsDue, item)
 	}
 	if err := redemptionRows.Err(); err != nil {
+		return UnifiedDashboard{}, err
+	}
+
+	if err := s.db.QueryRow(ctx, `
+		select count(*)
+		from bond_cashflows bc
+		join assets a on a.id = bc.asset_id
+		where a.user_id = $1 and bc.status = 'projected' and bc.net_amount_minor > 0
+		  and bc.scheduled_date <= $2::date
+		  and (bc.event_type = 'principal_redemption' or bc.scheduled_date > $2::date - 31)
+	`, userID, asOf.Format(dateLayout)).Scan(&dashboard.BondPaymentsDue); err != nil {
 		return UnifiedDashboard{}, err
 	}
 

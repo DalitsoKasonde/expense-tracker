@@ -63,6 +63,8 @@ export interface UnifiedDashboardData {
   lastEntryDate?: string | null;
   /** Across every currency. Absent from responses cached before it existed. */
   redemptionsDue?: RedemptionDue[];
+  /** Coupons and repayments waiting to be confirmed. Absent from older responses. */
+  bondPaymentsDue?: number;
 }
 
 export function useUnifiedDashboard(currency?: string) {
