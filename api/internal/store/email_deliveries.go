@@ -18,6 +18,7 @@ const (
 	EmailKindLoginPIN      = "login_pin"
 	EmailKindInvitation    = "invitation"
 	EmailKindReminder      = "logging_reminder"
+	EmailKindBillReminder  = "bill_reminder"
 )
 
 // ErrEmailAlreadySent means a message with this dedupe key has already gone

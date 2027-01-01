@@ -18,6 +18,7 @@ type UserPreferences = {
   emailDigestFrequency: DigestFrequency;
   emailMutedNotificationTypes: string[];
   emailLoggingReminder: boolean;
+  emailBillReminder: boolean;
   startScreen: "today" | "finance";
   dailyReadings: boolean;
 };
@@ -40,6 +41,7 @@ export default function PreferencesSettingsPage() {
     emailDigestFrequency: "off",
     emailMutedNotificationTypes: [],
     emailLoggingReminder: false,
+    emailBillReminder: false,
     startScreen: "today",
     dailyReadings: false,
   });
@@ -59,6 +61,7 @@ export default function PreferencesSettingsPage() {
           ...prefs,
           emailMutedNotificationTypes: prefs.emailMutedNotificationTypes ?? [],
           emailLoggingReminder: prefs.emailLoggingReminder ?? false,
+          emailBillReminder: prefs.emailBillReminder ?? false,
           startScreen: prefs.startScreen ?? "today",
           dailyReadings: prefs.dailyReadings ?? false,
         });
@@ -220,6 +223,24 @@ export default function PreferencesSettingsPage() {
             checked={form.emailLoggingReminder}
             onChange={(event) =>
               setForm((current) => ({ ...current, emailLoggingReminder: event.target.checked }))
+            }
+            disabled={loading}
+          />
+        </label>
+
+        <label className="resourceRow settingsToggleRow" htmlFor="emailBillReminder">
+          <span className="resourceBody">
+            <strong>Bill reminder email</strong>
+            <span className="muted">
+              One email at 07:00 three days before a bill is due and again on the day. If it is still not paid, once a week after that.
+            </span>
+          </span>
+          <input
+            id="emailBillReminder"
+            type="checkbox"
+            checked={form.emailBillReminder}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, emailBillReminder: event.target.checked }))
             }
             disabled={loading}
           />

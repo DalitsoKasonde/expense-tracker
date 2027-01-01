@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CalendarIcon } from "@/components/nav-icons";
 import { BillDialog } from "@/components/planning/bill-dialog";
@@ -68,6 +69,9 @@ export default function BillsPage() {
             </li>
           ))}
         </ul>
+      ) : null}
+      {data?.bills.length ? (
+        <p className="text-sm text-on-surface-soft">Want an email before a bill is due? <Link href="/settings/preferences" className="planLink">Turn on bill reminders</Link></p>
       ) : null}
       <BillDialog open={adding} today={today} onClose={() => setAdding(false)} />
       <BillDialog open={editing !== null} bill={editing ?? undefined} today={today} onClose={() => setEditing(null)} />

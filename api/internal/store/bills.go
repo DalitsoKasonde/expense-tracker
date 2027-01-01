@@ -177,8 +177,12 @@ func (s *PlanningStore) Bills(ctx context.Context, userID, date string) ([]Bill,
 	return bills, nil
 }
 
-// billsSoon are those that are late or due within days.
 func (s *PlanningStore) billsSoon(ctx context.Context, userID, date string) ([]Bill, error) {
+	return s.billsWithin(ctx, userID, date, billsAhead)
+}
+
+// billsWithin are those that are late or due within so many days.
+func (s *PlanningStore) billsWithin(ctx context.Context, userID, date string, ahead int) ([]Bill, error) {
 	bills, err := s.Bills(ctx, userID, date)
 	if err != nil {
 		return nil, err
@@ -187,7 +191,7 @@ func (s *PlanningStore) billsSoon(ctx context.Context, userID, date string) ([]B
 	if err != nil {
 		return nil, err
 	}
-	last := day.AddDate(0, 0, billsAhead).Format(time.DateOnly)
+	last := day.AddDate(0, 0, ahead).Format(time.DateOnly)
 	return slices.DeleteFunc(bills, func(bill Bill) bool { return bill.NextDue > last }), nil
 }
 

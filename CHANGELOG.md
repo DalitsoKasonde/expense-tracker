@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Bills can email you: turn on the bill reminder in Settings › Preferences and you get one email at 07:00 Lusaka time three days before a bill is due, one on the day, and one a week while it is late. All your late and upcoming bills are in the same email
 - Bills: add rent, school fees or a subscription once, in Money. Each one shows on Today a week before it is due and in the Calendar, and Pay opens the entry already filled in. Deleting that entry makes the bill due again
 - On a phone: tapping a text box no longer makes an iPhone zoom in, small links such as Move and Remove are easier to tap, the tab you are on is always in view, and a long project name no longer runs off the side of Today
 - Administrators: each backup can also be copied, still encrypted, to storage at another company, so that losing the server does not lose the backups. Backups shows which ones have a copy, and you are emailed if copies stop. It needs an account there first (see deploy/README.md)

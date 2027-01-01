@@ -48,3 +48,31 @@ func TestADayThatIsNotADateIsNeverADueDate(t *testing.T) {
 		}
 	}
 }
+
+func TestABillIsMailedAboutBeforeOnTheDayAndThenWeekly(t *testing.T) {
+	remindedOn := func(bill billSchedule, from, to string) string {
+		day, _ := time.Parse(time.DateOnly, from)
+		var days []string
+		for ; day.Format(time.DateOnly) <= to; day = day.AddDate(0, 0, 1) {
+			if bill.remindOn(day) {
+				days = append(days, day.Format("01-02"))
+			}
+		}
+		return strings.Join(days, " ")
+	}
+	for name, tc := range map[string]struct {
+		bill billSchedule
+		want string
+	}{
+		"never paid":         {schedule("2027-01-10", "monthly"), "01-07 01-10 01-17 01-24 01-31 02-07 02-10"},
+		"paid":               {schedule("2027-01-10", "monthly", "2027-01-10"), "02-07 02-10"},
+		"paid ahead of time": {schedule("2027-01-10", "monthly", "2027-02-10"), "01-07 01-10 01-17 01-24 01-31 02-07"},
+	} {
+		if got := remindedOn(tc.bill, "2027-01-01", "2027-02-10"); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+	if got := remindedOn(schedule("2027-01-10", "weekly"), "2027-01-01", "2027-01-24"); got != "01-07 01-10 01-14 01-17 01-21 01-24" {
+		t.Errorf("weekly and never paid: %s", got)
+	}
+}
