@@ -46,6 +46,9 @@ const assets = [
   },
 ];
 
+/** The card, and not the shortcut to the same place at the top of the page. */
+const dashboard = (name: RegExp) => within(screen.getByRole("region", { name: "Investment dashboards" })).getByRole("link", { name });
+
 describe("InvestmentsPage", () => {
   beforeEach(() => {
     mocks.apiCall.mockReset();
@@ -76,10 +79,12 @@ describe("InvestmentsPage", () => {
   it("links to a compact dashboard for every managed investment type", async () => {
     render(<InvestmentsPage />);
 
-    expect(await screen.findByRole("link", { name: /Stocks/ })).toHaveAttribute("href", "/investments/stocks");
-    expect(screen.getByRole("link", { name: /Government bonds/ })).toHaveAttribute("href", "/investments/bonds");
-    expect(screen.getByRole("link", { name: /Savings pockets/ })).toHaveAttribute("href", "/investments/savings-pockets");
-    await waitFor(() => expect(screen.getByRole("link", { name: /Savings groups/ })).toHaveAttribute("href", "/investments/savings-groups"));
+    await screen.findByRole("region", { name: "Investment dashboards" });
+    expect(dashboard(/Stocks/)).toHaveAttribute("href", "/investments/stocks");
+    expect(dashboard(/Government bonds/)).toHaveAttribute("href", "/investments/bonds");
+    expect(within(screen.getByRole("navigation", { name: "Jump to" })).getByRole("link", { name: "Government bonds" })).toHaveAttribute("href", "/investments/bonds");
+    expect(dashboard(/Savings pockets/)).toHaveAttribute("href", "/investments/savings-pockets");
+    await waitFor(() => expect(dashboard(/Savings groups/)).toHaveAttribute("href", "/investments/savings-groups"));
     // The overview is not a holdings list; each dashboard has its own.
     const dashboards = screen.getByRole("region", { name: "Investment dashboards" });
     expect(within(dashboards).queryByText("Zambeef")).not.toBeInTheDocument();
@@ -95,7 +100,7 @@ describe("InvestmentsPage", () => {
       expect(within(summary).getByText(/6,950\.00/)).toBeInTheDocument(),
     );
     expect(within(summary).getByText(/4 active holdings/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Stocks/ })).toHaveTextContent("1 waiting");
+    expect(dashboard(/Stocks/)).toHaveTextContent("1 waiting");
   });
 
   it("never adds currencies together", async () => {
@@ -145,7 +150,7 @@ describe("InvestmentsPage", () => {
     const income = within(summary).getByText("Income received").parentElement;
     expect(income).toHaveTextContent(/dividends ZMW\s?30\.00/);
     expect(income).toHaveTextContent(/coupons ZMW\s?400\.00/);
-    expect(screen.getByRole("link", { name: /Government bonds/ })).toHaveTextContent(/400\.00.*in coupons/);
+    expect(dashboard(/Government bonds/)).toHaveTextContent(/400\.00.*in coupons/);
   });
 
   it("does not show a return it cannot work out", async () => {

@@ -4,6 +4,7 @@ import AddInvestmentPage from "./page";
 
 const mocks = vi.hoisted(() => ({
   apiCall: vi.fn(),
+  beforeSession: null as unknown,
   push: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -13,7 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/client-api", () => ({
-  useApiCall: () => mocks.apiCall,
+  useApiCall: () => mocks.beforeSession ?? mocks.apiCall,
 }));
 
 vi.mock("@/lib/use-user-currency", () => ({
@@ -128,7 +129,31 @@ describe("AddInvestmentPage", () => {
         }),
       }),
     );
-    expect(mocks.push).toHaveBeenCalledWith("/investments");
+    expect(mocks.push).toHaveBeenCalledWith("/investments/bonds");
+  });
+
+  it("does not keep showing the refusal of a request made before the session was known", async () => {
+    mocks.beforeSession = () => Promise.reject(new Error("unauthorized"));
+    const { rerender } = render(<AddInvestmentPage />);
+    expect(await screen.findByText("unauthorized")).toBeInTheDocument();
+
+    mocks.beforeSession = null;
+    rerender(<AddInvestmentPage />);
+    await waitFor(() => expect(screen.queryByText("unauthorized")).not.toBeInTheDocument());
+  });
+
+  it("offers to add to a bond already held when its code is typed as a new one", async () => {
+    render(<AddInvestmentPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Government bond" }));
+    fireEvent.change(screen.getByLabelText("Bond code"), { target: { value: "grz-3y" } });
+
+    expect(await screen.findByText(/You already have this bond/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Maturity date")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add government bond" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add to this bond" }));
+    expect(screen.getByLabelText("Government bond")).toHaveValue("bond-1");
+    expect(screen.getByLabelText("Additional principal (ZMW)")).toBeInTheDocument();
   });
 
   it("preselects the stock when opened from a stock page's Add to this stock link", async () => {

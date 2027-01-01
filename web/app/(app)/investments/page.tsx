@@ -164,6 +164,11 @@ export default function InvestmentsPage() {
         />
       ) : (
         <>
+          <nav aria-label="Jump to" className="flex flex-wrap gap-2">
+            {groups.filter((group) => group.kind in dashboardRoutes).map((group) => (
+              <Link key={group.kind} href={dashboardRoutes[group.kind as keyof typeof dashboardRoutes]} className="rangeChip">{group.label}</Link>
+            ))}
+          </nav>
           {totals.map((total) => {
             const currencyHoldings = holdings.filter((holding) => holding.currency === total.currency);
             const result = returns.get(total.currency) as PortfolioReturn;

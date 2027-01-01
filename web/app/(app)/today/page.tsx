@@ -215,7 +215,7 @@ function ActiveProjects({ plan }: { plan: TodayPlan }) {
 function MoneyToday() {
   const { data, loading, error, reload } = useUnifiedDashboard();
   useEntriesChanged(reload);
-  const due = data?.redemptionsDue?.length ?? 0;
+  const due = data?.bondPaymentsDue ?? data?.redemptionsDue?.length ?? 0;
 
   return (
     <PlanSection title="Money" action={<Link href="/finance" className="planLink">Open Money</Link>}>
@@ -227,7 +227,7 @@ function MoneyToday() {
             {/* Absent from an answer saved before the API sent it. */}
             {data.expenseToday === undefined ? null : <> <Money amountMinor={data.expenseToday} currency={data.currency} /> spent today.</>}
           </p>
-          {due ? <Link href="/finance" className="planLink">{due === 1 ? "A bond has matured. Confirm the payment" : `${due} bonds have matured. Confirm the payments`}</Link> : null}
+          {due ? <Link href="/investments/bonds" className="planLink">{due === 1 ? "A bond payment is due. Confirm it when it arrives" : `${due} bond payments are due. Confirm them when they arrive`}</Link> : null}
           <LoggingGapBanner lastEntryDate={data.lastEntryDate} />
         </>
       ) : null}

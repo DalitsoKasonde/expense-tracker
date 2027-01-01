@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -47,8 +48,16 @@ type BondCashflow struct {
 	ConfirmedAt           *string `json:"confirmedAt"`
 }
 
+// BondPurchase is one time the bond was bought, without its fee.
+type BondPurchase struct {
+	Date        string `json:"date"`
+	AmountMinor int64  `json:"amountMinor"`
+}
+
 type BondProjection struct {
-	Bond                      BondPosition   `json:"bond"`
+	Bond BondPosition `json:"bond"`
+	// Purchases is newest first. The same bond can be bought again and again.
+	Purchases                 []BondPurchase `json:"purchases"`
 	Cashflows                 []BondCashflow `json:"cashflows"`
 	TotalProjectedPayoutMinor int64          `json:"totalProjectedPayoutMinor"`
 	TotalGrossCouponMinor     int64          `json:"totalGrossCouponMinor"`
@@ -223,18 +232,50 @@ func (s *BondStore) SummarizeByUser(ctx context.Context, userID string) ([]BondC
 }
 
 type CreateBondInput struct {
-	Name                   string  `json:"name"`
-	Symbol                 *string `json:"symbol"`
-	Currency               string  `json:"currency"`
-	CashAccountID          string  `json:"cashAccountId"`
-	PrincipalMinor         int64   `json:"principalMinor"`
-	PurchaseFeeMinor       int64   `json:"purchaseFeeMinor"`
-	CouponRateBps          int     `json:"couponRateBps"`
-	IssueDate              string  `json:"issueDate"`
-	MaturityDate           string  `json:"maturityDate"`
-	CouponFrequencyPerYear int     `json:"couponFrequencyPerYear"`
-	ReinvestmentCutoffDate string  `json:"reinvestmentCutoffDate"`
-	HistoricalBackfill     bool    `json:"historicalBackfill"`
+	Name             string  `json:"name"`
+	Symbol           *string `json:"symbol"`
+	Currency         string  `json:"currency"`
+	CashAccountID    string  `json:"cashAccountId"`
+	PrincipalMinor   int64   `json:"principalMinor"`
+	PurchaseFeeMinor int64   `json:"purchaseFeeMinor"`
+	CouponRateBps    int     `json:"couponRateBps"`
+	// CouponAmountMinor is what the bond pays each time, before tax. When it is
+	// given the yearly rate is worked out from it, and not the other way round:
+	// a rate kept to two decimals gives back a slightly different amount.
+	CouponAmountMinor      int64  `json:"couponAmountMinor"`
+	IssueDate              string `json:"issueDate"`
+	MaturityDate           string `json:"maturityDate"`
+	CouponFrequencyPerYear int    `json:"couponFrequencyPerYear"`
+	// ReinvestmentCutoffDate is optional. Left out, no coupon is expected to be
+	// reinvested: what happens to one is decided when it arrives.
+	ReinvestmentCutoffDate string `json:"reinvestmentCutoffDate"`
+	HistoricalBackfill     bool   `json:"historicalBackfill"`
+}
+
+// withDefaults fills in what a bond's other details already say.
+func (input CreateBondInput) withDefaults() CreateBondInput {
+	if strings.TrimSpace(input.Name) == "" && input.Symbol != nil {
+		input.Name = strings.TrimSpace(*input.Symbol)
+	}
+	if input.Currency == "" {
+		input.Currency = "ZMW"
+	}
+	if input.CouponFrequencyPerYear == 0 {
+		input.CouponFrequencyPerYear = 2
+	}
+	if input.ReinvestmentCutoffDate == "" {
+		input.ReinvestmentCutoffDate = input.IssueDate
+	}
+	return input
+}
+
+// coupon is what is paid each time, and the yearly rate that goes with it.
+func (input CreateBondInput) coupon() (amountMinor int64, rateBps int) {
+	if input.CouponAmountMinor == 0 {
+		return roundedCouponMinor(input.PrincipalMinor, input.CouponRateBps, input.CouponFrequencyPerYear), input.CouponRateBps
+	}
+	yearly := float64(input.CouponAmountMinor) * float64(input.CouponFrequencyPerYear)
+	return input.CouponAmountMinor, int(math.Round(yearly / float64(input.PrincipalMinor) * 10000))
 }
 
 type AddBondPurchaseInput struct {
@@ -277,16 +318,11 @@ func NewBondStore(db *pgxpool.Pool) *BondStore {
 }
 
 func (s *BondStore) Create(ctx context.Context, userID string, input CreateBondInput) (BondPosition, error) {
+	input = input.withDefaults()
 	if err := validateBondInput(input); err != nil {
 		return BondPosition{}, err
 	}
-
-	if input.Currency == "" {
-		input.Currency = "ZMW"
-	}
-	if input.CouponFrequencyPerYear == 0 {
-		input.CouponFrequencyPerYear = 2
-	}
+	couponMinor, couponRateBps := input.coupon()
 
 	issueDate, _ := time.Parse(dateLayout, input.IssueDate)
 	maturityDate, _ := time.Parse(dateLayout, input.MaturityDate)
@@ -352,7 +388,7 @@ func (s *BondStore) Create(ctx context.Context, userID string, input CreateBondI
 		          reinvestment_cutoff_date::text,
 		          created_at::text,
 		          updated_at::text
-	`, userID, bondTypeID, strings.TrimSpace(input.Name), symbol, input.Currency, nullableAccountID(input.CashAccountID), input.PrincipalMinor, input.PurchaseFeeMinor, input.CouponRateBps, input.IssueDate, input.MaturityDate, input.CouponFrequencyPerYear, input.ReinvestmentCutoffDate).Scan(
+	`, userID, bondTypeID, strings.TrimSpace(input.Name), symbol, input.Currency, nullableAccountID(input.CashAccountID), input.PrincipalMinor, input.PurchaseFeeMinor, couponRateBps, input.IssueDate, input.MaturityDate, input.CouponFrequencyPerYear, input.ReinvestmentCutoffDate).Scan(
 		&position.AssetID,
 		&position.UserID,
 		&position.Name,
@@ -390,7 +426,7 @@ func (s *BondStore) Create(ctx context.Context, userID string, input CreateBondI
 		return BondPosition{}, err
 	}
 
-	for _, cashflow := range buildBondCashflows(position.AssetID, input.CashAccountID, input.PrincipalMinor, input.CouponRateBps, input.CouponFrequencyPerYear, issueDate, maturityDate, cutoffDate) {
+	for _, cashflow := range buildBondCashflows(position.AssetID, input.CashAccountID, input.PrincipalMinor, couponMinor, input.CouponFrequencyPerYear, issueDate, maturityDate, cutoffDate) {
 		if _, err := tx.Exec(ctx, `
 			insert into bond_cashflows (
 				asset_id, cash_account_id, event_type, disposition, scheduled_date, gross_amount_minor, net_amount_minor, status
@@ -471,7 +507,20 @@ func (s *BondStore) AddPurchase(ctx context.Context, userID, assetID string, inp
 		return BondPosition{}, ErrConflict
 	}
 
-	couponIncrease := roundedCouponMinor(input.PrincipalMinor, position.CouponRateBps, position.CouponFrequencyPerYear)
+	// In proportion to what the bond pays now, not from its yearly rate: that is
+	// kept to two decimals and gives a slightly different amount. The last coupon
+	// is the one every purchase so far has been added to.
+	var couponIncrease int64
+	err = tx.QueryRow(ctx, `
+		select round(gross_amount_minor::numeric * $2::bigint / $3::bigint)::bigint
+		from bond_cashflows
+		where asset_id = $1 and event_type = 'coupon' and status = 'projected'
+		order by scheduled_date desc
+		limit 1
+	`, assetID, input.PrincipalMinor, position.PrincipalMinor).Scan(&couponIncrease)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return BondPosition{}, err
+	}
 	if _, err := tx.Exec(ctx, `
 		update bond_cashflows
 		set gross_amount_minor = gross_amount_minor + $2,
@@ -605,6 +654,15 @@ func (s *BondStore) GetProjection(ctx context.Context, userID, assetID string) (
 	}
 
 	if projection.CanCloseAsHistory, err = bondIsUntrackedHistory(ctx, s.db, assetID); err != nil {
+		return BondProjection{}, err
+	}
+
+	if projection.Purchases, err = collect[BondPurchase](ctx, s.db, `
+		select transaction_date::text, (amount - coalesce(fees, 0))::bigint
+		from transactions
+		where asset_id = $1 and user_id = $2 and entry_kind = 'investment_buy' and deleted_at is null
+		order by transaction_date desc, created_at desc
+	`, assetID, userID); err != nil {
 		return BondProjection{}, err
 	}
 
@@ -1067,12 +1125,14 @@ func validateCouponConfirmation(input ConfirmBondCouponInput) (int64, float64, e
 	}
 }
 
-func buildBondCashflows(assetID, cashAccountID string, principalMinor int64, couponRateBps, frequency int, issueDate, maturityDate, cutoffDate time.Time) []BondCashflow {
+func buildBondCashflows(assetID, cashAccountID string, principalMinor, couponMinor int64, frequency int, issueDate, maturityDate, cutoffDate time.Time) []BondCashflow {
 	monthsPerCoupon := 12 / frequency
-	couponMinor := roundedCouponMinor(principalMinor, couponRateBps, frequency)
 
 	cashflows := make([]BondCashflow, 0)
-	for next := issueDate.AddDate(0, monthsPerCoupon, 0); !next.After(maturityDate); next = next.AddDate(0, monthsPerCoupon, 0) {
+	// Each counted from the issue date, so that one short month does not move
+	// every coupon after it.
+	for n := 1; !monthsAfter(issueDate, n*monthsPerCoupon).After(maturityDate); n++ {
+		next := monthsAfter(issueDate, n*monthsPerCoupon)
 		disposition := "reinvest"
 		if !next.Before(cutoffDate) {
 			disposition = "cash_balance"
@@ -1225,7 +1285,7 @@ func roundedCouponMinor(principalMinor int64, couponRateBps, frequency int) int6
 func validateBondInput(input CreateBondInput) error {
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
-		return invalid("Enter a name for the bond.")
+		return invalid("Enter the bond code.")
 	}
 	if !input.HistoricalBackfill && strings.TrimSpace(input.CashAccountID) == "" {
 		return invalid("Choose the account the bond is paid from.")
@@ -1241,6 +1301,13 @@ func validateBondInput(input CreateBondInput) error {
 	}
 	if input.CouponRateBps < 0 {
 		return invalid("The coupon rate cannot be negative.")
+	}
+	if input.CouponAmountMinor < 0 {
+		return invalid("The coupon cannot be negative.")
+	}
+	// The likeliest slip is typing what was invested in both places.
+	if input.CouponAmountMinor >= input.PrincipalMinor {
+		return invalid("The coupon is what the bond pays each time, so it has to be less than the amount invested.")
 	}
 	if input.CouponFrequencyPerYear == 0 {
 		input.CouponFrequencyPerYear = 2

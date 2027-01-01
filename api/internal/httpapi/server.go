@@ -290,6 +290,7 @@ func (s *Server) registerRoutes(router chi.Router) {
 		// Registered before the {assetId} routes so "summary" is never read as
 		// an asset id.
 		protected.Get("/v1/bonds/summary", s.summarizeBonds)
+		protected.Get("/v1/bonds/payments", s.listBondPayments)
 		protected.Post("/v1/bonds", s.createBond)
 		protected.Post("/v1/bonds/{assetId}/purchases", s.addBondPurchase)
 		protected.Get("/v1/bonds/{assetId}/projection", s.getBondProjection)

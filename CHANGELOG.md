@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Adding a government bond asks only for its code, what you invested, one coupon, how often it pays and its two dates. The yearly rate and the number of years are worked out for you, and no coupon is counted as reinvested: what you do with each one is up to you
+- Bonds are easier to find your way around. Payments waiting to be confirmed come first, each with its own button, then your bonds with what each pays next. A bond's own page separates what is due, what is coming and what you have received. Today says when a coupon is waiting, and Portfolio has a shortcut to your bonds
+- Buying a bond you already have adds to it. Type its code again and the app recognises it and asks only for the new purchase. Coupons go up in exact proportion, and the bond's page lists each time you bought it
+- A new bond issued on the 29th, 30th or 31st keeps paying at the end of the month, instead of moving to the start of the next one after a short month
 - Bills can email you: turn on the bill reminder in Settings › Preferences and you get one email at 07:00 Lusaka time three days before a bill is due, one on the day, and one a week while it is late. All your late and upcoming bills are in the same email
 - Bills: add rent, school fees or a subscription once, in Money. Each one shows on Today a week before it is due and in the Calendar, and Pay opens the entry already filled in. Deleting that entry makes the bill due again
 - On a phone: tapping a text box no longer makes an iPhone zoom in, small links such as Move and Remove are easier to tap, the tab you are on is always in view, and a long project name no longer runs off the side of Today

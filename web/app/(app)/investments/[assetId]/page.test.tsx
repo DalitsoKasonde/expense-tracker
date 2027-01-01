@@ -143,16 +143,13 @@ describe("AssetDetailPage", () => {
     mocks.assetClass = "bond";
     render(<AssetDetailPage />);
 
-    expect(await screen.findByText("Total purchase cost")).toBeInTheDocument();
-    expect(screen.getByText("Projected net coupons")).toBeInTheDocument();
-    expect(screen.getByText("Projected total payout")).toBeInTheDocument();
-    expect(screen.getByText("Maturity date")).toBeInTheDocument();
-    expect((await screen.findAllByText("ZMW 1,260.00")).length).toBeGreaterThan(0);
-    expect(screen.getByText(new Date("2028-01-01T00:00:00").toLocaleDateString(undefined, {
+    const summary = await screen.findByRole("region", { name: "Bond summary" });
+    for (const label of ["Next payment", "Coupons received", "Invested", "Matures"]) expect(within(summary).getByText(label)).toBeInTheDocument();
+    expect(summary).toHaveTextContent(new Date("2028-01-01T00:00:00").toLocaleDateString(undefined, {
       day: "numeric",
       month: "short",
       year: "numeric",
-    }))).toBeInTheDocument();
+    }));
     expect(screen.queryByText("Shares owned")).not.toBeInTheDocument();
     expect(screen.queryByText("Average cost per share")).not.toBeInTheDocument();
     expect(screen.queryByText("Gain or loss")).not.toBeInTheDocument();
@@ -335,7 +332,7 @@ describe("AssetDetailPage", () => {
   it("keeps a half-filled form when entries sync in the background", async () => {
     mocks.assetClass = "bond";
     const { rerender } = render(<AssetDetailPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm principal received" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm principal due/ }));
     const received = () => within(screen.getByRole("dialog", { name: "Confirm principal received" })).getByLabelText("Date received");
     fireEvent.change(received(), { target: { value: "2020-02-02" } });
 
@@ -385,7 +382,7 @@ describe("AssetDetailPage", () => {
     mocks.assetClass = "bond";
     render(<AssetDetailPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm coupon" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm coupon due/ }));
     const dialog = screen.getByRole("dialog", { name: "Confirm coupon payment" });
     expect(within(dialog).queryByLabelText("Use net coupon for")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/paid into the settlement account/i)).toBeInTheDocument();
@@ -428,7 +425,7 @@ describe("AssetDetailPage", () => {
     render(<AssetDetailPage />);
 
     // The schedule holds one matured principal and one far in the future.
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm principal received" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm principal due/ }));
     const dialog = screen.getByRole("dialog", { name: "Confirm principal received" });
     expect(within(dialog).getByLabelText("Date received")).toHaveAttribute("min", "2020-01-01");
   });
@@ -437,7 +434,7 @@ describe("AssetDetailPage", () => {
     mocks.assetClass = "bond";
     render(<AssetDetailPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm coupon" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm coupon due/ }));
     const dialog = screen.getByRole("dialog", { name: "Confirm coupon payment" });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /Record as a historical coupon/ }));
     expect(within(dialog).getByText("No account will be changed")).toBeInTheDocument();
@@ -466,7 +463,7 @@ describe("AssetDetailPage", () => {
     mocks.assetClass = "bond";
     render(<AssetDetailPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm coupon" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Confirm coupon due/ }));
     const dialog = screen.getByRole("dialog", { name: "Confirm coupon payment" });
     fireEvent.change(within(dialog).getByLabelText("Withholding tax (%)"), { target: { value: "15" } });
     expect(within(dialog).getByText("ZMW 9.75 deducted from this coupon.")).toBeInTheDocument();
@@ -480,5 +477,43 @@ describe("AssetDetailPage", () => {
         body: expect.objectContaining({ grossAmountMinor: 6_500, taxAmountMinor: 975 }),
       }),
     ));
+  });
+
+  it("separates what is due from what is coming, and shows only the next few", async () => {
+    mocks.assetClass = "bond";
+    const answer = mocks.apiCall.getMockImplementation() as (path: string) => Promise<unknown>;
+    const coupon = (id: string, scheduledDate: string, status = "projected") => ({ id, eventType: "coupon", disposition: "reinvest", scheduledDate, grossAmountMinor: 6_500, taxAmountMinor: 0, netAmountMinor: 6_500, status });
+    mocks.apiCall.mockImplementation((path: string) => path === "/v1/bonds/asset-1/projection"
+      ? Promise.resolve({
+          bond: { cashAccountId: "", principalMinor: 100_000, purchaseFeeMinor: 0, issueDate: "2024-01-01", maturityDate: "2995-01-01" },
+          couponNetReceivedMinor: 6_500,
+          couponsReceivedCount: 1,
+          purchases: [{ date: "2026-02-10", amountMinor: 40_000 }, { date: "2026-01-10", amountMinor: 60_000 }],
+          cashflows: [coupon("a", "2024-07-01", "posted"), coupon("b", "2025-01-01"), ...["2990", "2991", "2992", "2993"].map((year) => coupon(year, `${year}-01-01`))],
+        })
+      : answer(path));
+    render(<AssetDetailPage />);
+
+    const coming = await screen.findByRole("region", { name: "Coming up" });
+    expect(within(coming).getAllByRole("listitem")).toHaveLength(3);
+    // A payment that is not due has nothing to confirm.
+    expect(within(coming).queryByRole("button", { name: /Confirm/ })).not.toBeInTheDocument();
+    fireEvent.click(within(coming).getByRole("button", { name: "Show all 4" }));
+    expect(within(coming).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(screen.getByRole("region", { name: "To confirm" })).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: "Received" })).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: "What you bought" })).getAllByRole("listitem")).toHaveLength(2);
+    // Whether a coupon is reinvested is not for the schedule to say.
+    for (const list of ["To confirm", "Coming up", "Received"]) expect(screen.getByRole("region", { name: list })).not.toHaveTextContent(/reinvest/i);
+  });
+
+  it("opens the payment the Bonds page linked to, once", async () => {
+    mocks.assetClass = "bond";
+    window.history.pushState({}, "", "/investments/asset-1?confirm=coupon-1");
+    render(<AssetDetailPage />);
+
+    const dialog = await screen.findByRole("dialog", { name: "Confirm coupon payment" });
+    expect(within(dialog).getByLabelText("Gross coupon (ZMW)")).toHaveValue(65);
+    expect(window.location.search).toBe("");
   });
 });
