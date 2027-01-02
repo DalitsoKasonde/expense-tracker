@@ -77,6 +77,7 @@ export default function ProjectPage() {
       {project.description ? <p className="max-w-2xl whitespace-pre-wrap break-words text-sm text-on-surface-soft">{project.description}</p> : null}
       <ProjectMoney project={project} today={today} onBudget={() => setEditing(true)} />
       <Chips<View> label="Show tasks as" options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} value={view} onChange={setView} />
+      <Link href={`/ask?topic=project&project=${project.id}` as Route} className="planLink justify-self-start">Ask AI what the steps are</Link>
       <PlanAlert message={changeError} />
       {tasks.loading ? <PlanSkeleton /> : null}
       {tasks.error ? <AsyncErrorState title="We couldn't load its tasks" description="They are safe. Check your connection and try again." onRetry={() => void tasks.reload()} /> : null}
