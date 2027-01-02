@@ -157,6 +157,8 @@ type TaskInput struct {
 	RemindDays *int `json:"remindDays,omitempty"`
 	// Counts only while it is in no project.
 	Area *string `json:"area,omitempty"`
+	// Only when changing: puts it at the head of its day's list.
+	First bool `json:"first,omitempty"`
 	// Only when changing: the words as they were when the person began typing
 	// over them. It stops one device from silently replacing another's.
 	TypedOver struct {
@@ -627,6 +629,11 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string,
 		      else coalesce(nullif($7::text, '')::date, due_date) end,
 		    remind_days = case when $7::text = '' then null else nullif(coalesce($12::integer, remind_days), -1) end,
 		    completed_at = case when coalesce($6, status) = 'done' then coalesce(completed_at, now()) end,
+		    chosen_at = case
+		      when $14 then (select min(coalesce(o.chosen_at, o.created_at)) - interval '1 millisecond' from tasks o
+		                     where o.user_id = $1 and o.focus_date = coalesce(nullif($8, '')::date, tasks.focus_date))
+		      when nullif($8, '')::date is distinct from focus_date and nullif($8, '') is not null then now()
+		      else chosen_at end,
 		    -- Taken out of a project, it stays in the space it was seen in.
 		    area = coalesce($13::text, case when $5::text is not null then (select p.area from projects p where p.id = project_id) end, area),
 		    position = case when coalesce($6, status) = status and ($5::text is null or nullif($5, '')::uuid is not distinct from project_id) then position
@@ -634,7 +641,7 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string,
 		    updated_at = now()
 		where user_id = $1 and id = $2 and ($9::text is null or title = $9) and ($10::text is null or details = $10)
 	`, userID, id, input.Title, input.Details, input.ProjectID.value, input.Status, input.DueDate.value, input.FocusDate.value,
-		input.TypedOver.Title, input.TypedOver.Details, input.Repeats, input.RemindDays, input.Area)
+		input.TypedOver.Title, input.TypedOver.Details, input.Repeats, input.RemindDays, input.Area, input.First)
 	if err != nil {
 		return TaskDetail{}, planningError(err)
 	}
@@ -879,7 +886,11 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date, area string) (T
 		where t.user_id = $1
 		  and (t.focus_date = $2::date or (t.status <> 'done' and (t.due_date <= $2::date or t.focus_date < $2::date)))
 		  and `+stillWanted+` and ($4 = '' or `+taskArea+` = $4)
-		order by t.focus_date is distinct from $2::date, t.status = 'done', t.due_date nulls last, t.position, t.created_at, t.id
+		order by t.focus_date is distinct from $2::date,
+		         -- A task that is done keeps its place, or the next would move up
+		         -- and a day of three things would never end.
+		         case when t.focus_date = $2::date then coalesce(t.chosen_at, t.created_at) end,
+		         t.due_date nulls last, t.position, t.created_at, t.id
 		limit $3
 	`, userID, date, todayLimit+1, area)
 	if err != nil {

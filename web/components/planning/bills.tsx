@@ -19,9 +19,9 @@ export function BillDue({ bill, today }: { bill: Bill; today: string }) {
 }
 
 /** What is late or due within days, on Today. */
-export function BillsSoon({ bills, today, onPay }: { bills: Bill[]; today: string; onPay: (bill: BillToPay) => void }) {
+export function BillsSoon({ title = "Bills to pay", bills, today, onPay }: { title?: string; bills: Bill[]; today: string; onPay: (bill: BillToPay) => void }) {
   return (
-    <PlanSection title="Bills to pay" action={<Link href={"/bills" as Route} className="planLink">All bills</Link>}>
+    <PlanSection title={title} action={<Link href={"/bills" as Route} className="planLink">All bills</Link>}>
       <ul className="planLines border-t border-outline">
         {bills.map((bill) => (
           <li key={bill.id} className="taskRow">

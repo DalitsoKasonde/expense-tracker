@@ -111,3 +111,22 @@ func TestTheNextRepeatIsInTheSameSpace(t *testing.T) {
 		t.Errorf("%+v", open)
 	}
 }
+
+// The first three are the main ones, so the order is the person's: neither a
+// due date nor finishing one may move another up.
+func TestTodayKeepsTheOrderTasksWereChosenIn(t *testing.T) {
+	l := newLedger(t)
+	now := dashboardAsOf(time.Now()).Format(time.DateOnly)
+	dated := l.plan("tasks", fields{"title": "dated", "dueDate": now})
+	first := l.plan("tasks", fields{"title": "first", "focusDate": now})
+	l.plan("tasks", fields{"title": "second", "focusDate": now})
+	l.changeTask(dated, fields{"focusDate": now})
+	l.changeTask(first, fields{"status": "done"})
+	if got := focusTitles(l.todayIn("")); got != "first second dated" {
+		t.Errorf("order = %q", got)
+	}
+	l.changeTask(dated, fields{"first": true})
+	if got := focusTitles(l.todayIn("")); got != "dated first second" {
+		t.Errorf("after putting one first = %q", got)
+	}
+}

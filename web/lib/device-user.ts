@@ -26,6 +26,7 @@ const PERSONAL_KEYS = [
   "expenses.planDrafts",
   "expenses.space",
   "expenses.askApp",
+  "expenses.todayTop",
   "chuma:onboarding",
 ] as const;
 

@@ -3792,6 +3792,10 @@ a.card:hover {
 
 .todayMore { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 28px 44px; padding-top: 24px; border-top: 1px solid var(--border); }
 .todayMore > * { min-width: 0; }
+.todayFold { display: grid; gap: 12px; justify-items: start; }
+.foldButton { position: relative; display: grid; width: 100%; min-height: 52px; gap: 2px; align-content: center; padding: 10px 32px 10px 0; text-align: left; border-top: 1px solid var(--border); font-size: 14px; }
+.foldButton::after { content: ""; position: absolute; top: 50%; right: 8px; width: 8px; height: 8px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: translateY(-70%) rotate(45deg); }
+.foldButton[aria-expanded="true"]::after { transform: translateY(-30%) rotate(225deg); }
 
 .todayColumns,
 .projectColumns,

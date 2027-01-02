@@ -57,6 +57,8 @@ describe("Today", () => {
     render(<TodayPage />);
     expect(await screen.findByText("1 of 1 done")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/, Dalitso$/);
+    // What is late is counted, and shown when asked for.
+    fireEvent.click(screen.getByRole("button", { name: /Waiting.*1 late, 1 left from earlier/ }));
     fireEvent.click(screen.getByRole("button", { name: 'Do "rent" today' }));
     fireEvent.click(screen.getByRole("button", { name: 'Let "tiler" wait' }));
     fireEvent.click(screen.getByRole("button", { name: 'Work on "write" today' }));
@@ -68,10 +70,44 @@ describe("Today", () => {
   it("still shows the money when the tasks cannot be loaded", async () => {
     render(<TodayPage />);
     expect(await screen.findByText("We couldn't load your tasks")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
     expect(screen.getByText(/12,480\.00/)).toBeInTheDocument();
     answers["/v1/today"] = plan;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("What would make today a good day?")).toBeInTheDocument();
+  });
+
+  it("keeps to three main tasks, and opens the others once those are done", async () => {
+    const chosen = (id: string, status: Task["status"] = "todo") => task(id, { focusDate: today, status });
+    answers["/v1/today"] = { ...plan, focus: [chosen("a", "done"), chosen("b"), chosen("c"), chosen("d")] };
+    const view = render(<TodayPage />);
+    await screen.findByText("Your main three");
+    expect(screen.queryByText("d")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "1 more if there is time" }));
+    fireEvent.click(screen.getByRole("button", { name: 'Do "d" first' }));
+    expect(writes()).toEqual([["PATCH", "/v1/tasks/d", { first: true }]]);
+    view.unmount();
+    answers["/v1/today"] = { ...plan, focus: [chosen("a", "done"), chosen("b", "done"), chosen("c", "done"), chosen("d")] };
+    render(<TodayPage />);
+    expect(await screen.findByText("d")).toBeInTheDocument();
+  });
+
+  it("shows bills that are due, leaves the rest under More, and keeps what the person puts at the top", async () => {
+    const bill = (id: string, nextDue: string) => ({ id, name: id, amountMinor: 100, currency: "ZMW", frequency: "monthly", nextDue, overdueCount: 0 });
+    answers["/v1/today"] = { ...plan, notes: [{ id: "n", title: "Paint", preview: "", updatedAt: "2027-01-01T08:00:00Z" }], bills: [bill("Rent", today), bill("DStv", "2999-01-01")] };
+    answers["/v1/readings"] = { date: today, on: false, day: null };
+    render(<TodayPage />);
+    expect(await screen.findByText("Rent")).toBeInTheDocument();
+    expect(screen.queryByText("DStv")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paint")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose what stays on Today" }));
+    // Turned off in Settings, they are not something to choose here.
+    expect(screen.queryByRole("switch", { name: "Readings of the day" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Recent notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Paint")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    expect(screen.getByText("DStv")).toBeInTheDocument();
   });
 
   it("puts a tick back when it was not saved, and says so", async () => {
@@ -104,6 +140,8 @@ describe("the space that is shown", () => {
     expect(await screen.findByText("report")).toBeInTheDocument();
     expect(screen.queryByText(/12,480\.00/)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Habits" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    expect(screen.queryByText(/12,480\.00/)).not.toBeInTheDocument();
     expect(screen.getByText(/Only work is shown here/)).toBeInTheDocument();
     view.unmount();
 
