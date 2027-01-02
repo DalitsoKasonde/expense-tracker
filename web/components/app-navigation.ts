@@ -36,6 +36,7 @@ export const financeNavigation: Array<{ href: Route; label: string }> = [
   { href: "/finance", label: "Overview" },
   { href: "/transactions", label: "Activity" },
   { href: "/bills" as Route, label: "Bills" },
+  { href: "/budgets" as Route, label: "Budgets" },
   { href: "/investments", label: "Portfolio" },
   { href: "/loans" as Route, label: "Loans" },
   { href: "/reports", label: "Reports" },

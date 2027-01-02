@@ -3564,6 +3564,7 @@ a.card:hover {
 
 .planProgress { height: 4px; border-radius: var(--radius-pill); background: var(--surface-strong); }
 .planProgress > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.planProgress.is-over > span { background: var(--negative); }
 
 .planEmpty {
   display: grid;
