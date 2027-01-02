@@ -66,7 +66,7 @@ func buildTaskReminderDocument(recipient store.TaskReminderRecipient, tasks []st
 		Heading:    taskReminderSubject(tasks, today),
 		Style:      mail.Letter,
 		Blocks:     append(blocks, button),
-		FooterNote: "You receive this because you asked to be reminded. To stop, open the task and change “Email me”.",
+		FooterNote: "You receive this because you asked to be reminded. To stop, open the task and change “Remind me”.",
 	}
 }
 

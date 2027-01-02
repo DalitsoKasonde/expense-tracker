@@ -13,18 +13,22 @@ import { GoalRow } from "@/components/planning/goal-board";
 import { HabitTicks } from "@/components/planning/habits";
 import { usePayBill } from "@/components/planning/pay-bill";
 import { PlanAlert, PlanSection, PlanSkeleton, Progress } from "@/components/planning/plan-page";
+import { SpaceChips } from "@/components/planning/segmented";
 import { TaskRow, TodayToggle, type Change } from "@/components/planning/task-row";
 import { TodayScore, WeekBars } from "@/components/planning/week-progress";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { AsyncErrorState, Button, buttonClass, LoadingSkeleton, Money, PageShell } from "@/components/ui";
 import { useEntriesChanged } from "@/lib/entries-bus";
 import { capitalised, daySummary, longDate, noteName, weekScore, whenChosen, whenSaved, type Habit, type PlannedDay, type Task, type TodayPlan } from "@/lib/planning";
+import { useSpace } from "@/lib/space";
 import { useUnifiedDashboard } from "@/lib/use-unified-dashboard";
 import { usePlan, usePlanChange, usePlanningDay } from "@/lib/use-planning";
 
 export default function TodayPage() {
   const { data: session } = useSession();
-  const { data: plan, error, loading, reload } = usePlan<TodayPlan>("/v1/today");
+  const [space] = useSpace();
+  const atWork = space === "work";
+  const { data: plan, error, loading, reload } = usePlan<TodayPlan>(space === "all" ? "/v1/today" : `/v1/today?area=${space}`, { keepPrevious: true });
   // Money put towards a goal shows on it, and a bill that is paid goes.
   useEntriesChanged(reload);
   const { change, error: changeError } = usePlanChange();
@@ -41,8 +45,9 @@ export default function TodayPage() {
       <PageShell className="planPage">
         <PlanAlert message={changeError} />
         {/* A copy from another day would warn about one that may be over. */}
-        {plan?.short && plan.date === day ? <ShortWarning short={plan.short} date={day} /> : null}
-        <DailyReadings />
+        {plan?.short && plan.date === day && !atWork ? <ShortWarning short={plan.short} date={day} /> : null}
+        {plan?.hasWork || space !== "all" ? <SpaceChips label="Show on Today" /> : null}
+        {atWork ? null : <DailyReadings />}
         <div className="todayColumns">
           <div className="grid grid-cols-1 content-start gap-7">
             {loading ? <PlanSkeleton /> : null}
@@ -56,15 +61,15 @@ export default function TodayPage() {
               </div>
             ) : null}
             {plan && !empty ? <DayTasks plan={plan} day={day} change={change} /> : null}
-            {plan?.bills?.length ? <BillsSoon bills={plan.bills} today={day} onPay={pay} /> : null}
+            {plan?.bills?.length && !atWork ? <BillsSoon bills={plan.bills} today={day} onPay={pay} /> : null}
           </div>
-          {plan?.days || plan?.habits ? (
+          {!atWork && (plan?.days || plan?.habits) ? (
             <div className="grid grid-cols-1 content-start gap-7">
               {plan.days ? <WeeklyProgress days={plan.days} today={day} /> : null}
               {plan.habits ? <TodayHabits habits={plan.habits} date={plan.date} today={day} change={change} /> : null}
             </div>
           ) : null}
-          {plan?.goals?.length ? (
+          {plan?.goals?.length && !atWork ? (
             <div className="todayGoals">
               <PlanSection title="What I'm working towards" action={<Link href={"/vision" as Route} className="planLink">All goals</Link>}>
                 <GoalRow goals={plan.goals.slice(0, 5)} />
@@ -89,7 +94,7 @@ export default function TodayPage() {
           {plan && !plan.projects.length && !plan.notes.length ? (
             <p className="text-sm text-on-surface-soft">Projects and notes will appear here once you start one.</p>
           ) : null}
-          <MoneyToday />
+          {atWork ? <p className="text-sm text-on-surface-soft">Only work is shown here. Your bills, habits, goals and money are under All and Personal.</p> : <MoneyToday />}
         </div>
         {payDialog}
       </PageShell>

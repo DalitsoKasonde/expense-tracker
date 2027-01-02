@@ -5,6 +5,7 @@ import { Field, FormDialog, Input, Select, Textarea } from "@/components/ui";
 import { typedAmount } from "@/lib/bills";
 import { parseAmountMinor } from "@/lib/catch-up";
 import { newIdempotencyKey } from "@/lib/idempotency";
+import { newArea } from "@/lib/space";
 import { usePlanChange } from "@/lib/use-planning";
 import { useUserCurrency } from "@/lib/use-user-currency";
 import type { Area, Project, ProjectStatus } from "@/lib/planning";
@@ -25,7 +26,7 @@ export function ProjectDialog({ open, project, onClose, onSaved }: { open: boole
 
   useEffect(() => {
     if (!open) return;
-    const { name, area, status, dueDate, description } = current.current ?? blank;
+    const { name, area, status, dueDate, description } = current.current ?? { ...blank, area: newArea() };
     setForm({ name, area, status, dueDate: dueDate ?? "", description, budget: typedAmount(current.current?.budgetMinor) });
     setProblem("");
     // One for each time the form is opened: trying again must not make two.

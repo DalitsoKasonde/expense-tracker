@@ -196,8 +196,8 @@ export default function PreferencesSettingsPage() {
 
         <label className="resourceRow settingsToggleRow" htmlFor="notificationsEnabled">
           <span className="resourceBody">
-            <strong>Notifications</strong>
-            <span className="muted">Control reminder-style notifications for your account.</span>
+            <strong>Notices in the app</strong>
+            <span className="muted">Notes about your spending and loans, under the bell. For reminders on your phone, see Notifications above.</span>
           </span>
           <input
             id="notificationsEnabled"

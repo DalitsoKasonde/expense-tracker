@@ -8,6 +8,7 @@ import {
   trustedUsers,
 } from "./device-user";
 import { deleteCachedDataExcept } from "./offline-db";
+import { stopPushForOthers } from "./push";
 
 /**
  * The first must match PAGE_CACHE in public/sw.js. The second held pages and
@@ -77,6 +78,8 @@ export async function claimDevice(userId: string) {
     // saveHomeForOffline puts this person's Home back straight afterwards.
     previous === userId ? undefined : deleteSavedPages(),
     deleteCachedDataExcept([...trusted, userId]),
+    // Also after a session that ran out, when nobody was recorded as leaving.
+    stopPushForOthers(userId),
   ]);
 }
 

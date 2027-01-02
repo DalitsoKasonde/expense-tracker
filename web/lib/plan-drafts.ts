@@ -1,4 +1,5 @@
 import { personalKey } from "./device-user";
+import type { Area } from "./planning";
 
 /**
  * Words typed into a task, goal, note or weekly review that the server does not have yet.
@@ -21,8 +22,9 @@ export type Draft = {
   version?: number;
   base?: Words;
   /** What a new note's first save said, which has to be repeated word for word. */
-  first?: { title: string; body: string; projectId: string };
+  first?: { title: string; body: string; projectId: string; area?: Area };
   projectId?: string;
+  area?: Area;
   /** Another device's edit is in the way, or the server refused it: only the person can say. */
   stuck?: boolean;
 };

@@ -1,6 +1,6 @@
 import type { Route } from "next";
 import type { ComponentType, SVGProps } from "react";
-import { AddIcon, CalendarIcon, FinanceIcon, HabitsIcon, NotesIcon, ProjectsIcon, TasksIcon, TodayIcon, VisionIcon, WeekIcon } from "./nav-icons";
+import { AddIcon, AskIcon, CalendarIcon, FinanceIcon, HabitsIcon, NewsIcon, NotesIcon, ProjectsIcon, TasksIcon, TodayIcon, VisionIcon, WeekIcon } from "./nav-icons";
 
 export type NavigationItem = {
   href: Route;
@@ -16,6 +16,8 @@ export const dayNavigation: NavigationItem[] = [
   // Not /goals, which has always been the savings targets inside Money.
   { href: "/vision" as Route, label: "Goals", icon: VisionIcon },
   { href: "/habits" as Route, label: "Habits", icon: HabitsIcon },
+  { href: "/ask" as Route, label: "Ask AI", icon: AskIcon },
+  { href: "/news" as Route, label: "News", icon: NewsIcon },
 ];
 
 /** The five places along the bottom of a phone. */

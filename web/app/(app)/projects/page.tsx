@@ -7,11 +7,12 @@ import { useState } from "react";
 import { AddIcon, ProjectsIcon } from "@/components/nav-icons";
 import { PlanPage, PlanSection, PlanSkeleton, Progress } from "@/components/planning/plan-page";
 import { ProjectDialog } from "@/components/planning/project-dialog";
-import { AREA_FILTERS, Chips, type AreaFilter } from "@/components/planning/segmented";
+import { SpaceChips } from "@/components/planning/segmented";
 import { AsyncErrorState, Badge, Button } from "@/components/ui";
 import { useEntriesChanged } from "@/lib/entries-bus";
 import { AREA_LABELS, type Project, type ProjectStatus } from "@/lib/planning";
 import { budgetStands } from "@/lib/project-money";
+import { useSpace } from "@/lib/space";
 import { usePlan } from "@/lib/use-planning";
 
 const SECTIONS: Array<{ name: string; statuses: ProjectStatus[] }> = [
@@ -24,7 +25,7 @@ export default function ProjectsPage() {
   const router = useRouter();
   const { data, error, loading, reload } = usePlan<{ projects: Project[] }>("/v1/projects");
   useEntriesChanged(reload);
-  const [area, setArea] = useState<AreaFilter>("all");
+  const [area] = useSpace();
   const [creating, setCreating] = useState(false);
   const all = data?.projects ?? [];
   const shown = all.filter((project) => area === "all" || project.area === area);
@@ -45,7 +46,7 @@ export default function ProjectsPage() {
           <Button onClick={() => setCreating(true)}>Start a project</Button>
         </div>
       ) : null}
-      {all.length ? <Chips label="Show projects" options={[...AREA_FILTERS]} value={area} onChange={setArea} /> : null}
+      {all.length ? <SpaceChips label="Show projects" /> : null}
       {all.length && !shown.length ? <p className="text-sm text-on-surface-soft">No {area} projects.</p> : null}
       {SECTIONS.map(({ name, statuses }) => {
         const projects = shown.filter((project) => statuses.includes(project.status));

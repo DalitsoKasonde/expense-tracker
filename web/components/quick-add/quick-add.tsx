@@ -7,12 +7,13 @@ import { SavedToast } from "@/components/add-entry/saved-toast";
 import { useSavedMessage } from "@/components/add-entry/use-saved-message";
 import { ProjectSelect } from "@/components/planning/project-select";
 import { ReminderField, RepeatField } from "@/components/planning/repeat-fields";
-import { Segmented } from "@/components/planning/segmented";
+import { AreaField, Segmented } from "@/components/planning/segmented";
 import { SwitchRow } from "@/components/planning/switch-row";
 import { Button, DialogBase, Field, Input, Textarea } from "@/components/ui";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { planningDate, splitNote } from "@/lib/planning";
 import { reminderDays } from "@/lib/repeats";
+import { newArea } from "@/lib/space";
 import { usePlanChange } from "@/lib/use-planning";
 
 export type QuickAddTab = "expense" | "task" | "note";
@@ -118,7 +119,7 @@ function FormEnd({ error, saving, label, onCancel }: { error: string; saving: bo
 
 function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: FormProps & { forToday: boolean }) {
   const { change, error, saving } = usePlanChange();
-  const [form, setForm] = useState({ title: "", dueDate: "", projectId, today: forToday, repeats: "", remind: "" });
+  const [form, setForm] = useState({ title: "", dueDate: "", projectId, today: forToday, repeats: "", remind: "", area: newArea() });
   const key = useRef(newIdempotencyKey());
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { if (showing) first.current?.focus(); }, [showing]);
@@ -128,7 +129,7 @@ function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: 
     const { saved } = await change("/v1/tasks", {
       method: "POST",
       key: key.current,
-      body: { title: form.title, dueDate: form.dueDate, projectId: form.projectId, focusDate: form.today ? planningDate() : "",
+      body: { title: form.title, dueDate: form.dueDate, projectId: form.projectId, area: form.area, focusDate: form.today ? planningDate() : "",
         // Chosen and then left without a date, they mean nothing.
         ...(form.dueDate && form.repeats ? { repeats: form.repeats } : {}), ...(form.dueDate && form.remind ? { remindDays: reminderDays(form.remind) } : {}) },
     });
@@ -156,6 +157,7 @@ function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: 
           </>
         ) : null}
       </div>
+      {form.projectId ? null : <AreaField value={form.area} onChange={(area) => setForm({ ...form, area })} />}
       <FormEnd error={error} saving={saving} label="Save task" onCancel={onCancel} />
     </form>
   );
@@ -163,14 +165,14 @@ function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: 
 
 function NoteForm({ onTyped, showing, projectId, onCancel, onSaved }: FormProps) {
   const { change, error, saving } = usePlanChange();
-  const [form, setForm] = useState({ text: "", projectId });
+  const [form, setForm] = useState({ text: "", projectId, area: newArea() });
   const key = useRef(newIdempotencyKey());
   const first = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (showing) first.current?.focus(); }, [showing]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const { saved } = await change("/v1/notes", { method: "POST", key: key.current, body: { ...splitNote(form.text), projectId: form.projectId } });
+    const { saved } = await change("/v1/notes", { method: "POST", key: key.current, body: { ...splitNote(form.text), projectId: form.projectId, area: form.area } });
     if (saved) onSaved();
   }
 
@@ -182,6 +184,7 @@ function NoteForm({ onTyped, showing, projectId, onCancel, onSaved }: FormProps)
       <Field label="Project">
         {({ id }) => <ProjectSelect id={id} value={form.projectId} onChange={(next) => setForm({ ...form, projectId: next })} />}
       </Field>
+      {form.projectId ? null : <AreaField value={form.area} onChange={(area) => setForm({ ...form, area })} />}
       <FormEnd error={error} saving={saving} label="Save note" onCancel={onCancel} />
     </form>
   );

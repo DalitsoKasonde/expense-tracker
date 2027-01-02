@@ -5,6 +5,7 @@ import { getApiBaseUrl } from "./client-api";
 import { deleteSavedPages, releaseDevice } from "./device-data";
 import { beginSignOut, completeSignOut, deviceUser, signingOutUser, signOutPending, trustedUsers } from "./device-user";
 import { allDrafts } from "./plan-drafts";
+import { turnOffPush } from "./push";
 
 type Credentials = {
   email: string;
@@ -109,6 +110,8 @@ async function endWebSession(): Promise<boolean> {
 
 async function runSignOut() {
   await releaseDevice({ signedOutBy: signingOutUser() ?? deviceUser() });
+  // On a trusted device too: a locked screen shows them to whoever holds it.
+  await withinAnswerTime(turnOffPush()).catch(() => {});
   if (!(await clearApiSession())) return false;
   if (!(await endWebSession())) return false;
   // Again, now that no signed-in page can still be on its way into the cache.

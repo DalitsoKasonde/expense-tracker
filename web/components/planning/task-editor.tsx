@@ -10,13 +10,13 @@ import { PlanAlert, PlanPage, PlanSkeleton } from "@/components/planning/plan-pa
 import { ProjectSelect } from "@/components/planning/project-select";
 import { ReminderField, RepeatField } from "@/components/planning/repeat-fields";
 import { SaveState } from "@/components/planning/save-state";
-import { Segmented } from "@/components/planning/segmented";
+import { AreaField, Segmented } from "@/components/planning/segmented";
 import { SwitchRow } from "@/components/planning/switch-row";
 import { TaskCheck } from "@/components/planning/task-row";
 import { AsyncErrorState, Button, buttonClass, ConfirmationDialog, EmptyState, Field, Input, PageShell } from "@/components/ui";
 import { isApiNotFound } from "@/lib/api-error";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { planningDate, STATUS_LABELS, STATUSES, type TaskDetail } from "@/lib/planning";
+import { planningDate, STATUS_LABELS, STATUSES, taskArea, type TaskDetail } from "@/lib/planning";
 import { reminderDays, reminderValue } from "@/lib/repeats";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 import { useSavedWords } from "@/lib/use-saved-words";
@@ -104,6 +104,7 @@ export function TaskEditor({ id }: { id: string }) {
               {({ id: field }) => <ProjectSelect id={field} value={task.projectId ?? ""} name={task.projectName} onChange={(projectId) => set({ projectId })} />}
             </Field>
           )}
+          {isSubtask || task.projectId ? null : <AreaField value={taskArea(task)} onChange={(area) => set({ area })} />}
         </div>
       </div>
 

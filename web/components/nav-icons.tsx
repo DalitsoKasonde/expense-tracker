@@ -331,6 +331,23 @@ export function HabitsIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function AskIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M20 12a8 8 0 0 1-8 8H4l1.8-3A8 8 0 1 1 20 12z" />
+      <path d="M12 8.5c.4 2.2 1.3 3.1 3.5 3.5-2.2.4-3.1 1.3-3.5 3.5-.4-2.2-1.3-3.1-3.5-3.5 2.2-.4 3.1-1.3 3.5-3.5z" />
+    </svg>
+  );
+}
+
+export function NewsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...outline} {...props}>
+      <path d="M12 6.5C10 5 7.500 4.500 4 4.500v13c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2v-13c-3.500 0-6 .5-8 2zM12 6.500v13" />
+    </svg>
+  );
+}
+
 export function PhotoIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...outline} {...props}>
