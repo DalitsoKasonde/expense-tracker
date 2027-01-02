@@ -82,7 +82,7 @@ async function send(call: Call, id: string, draft: Draft): Promise<void> {
 async function sendNewNote(call: Call, id: string, draft: Draft) {
   const words = { title: draft.fields.title ?? draft.first?.title ?? "", body: draft.fields.body ?? draft.first?.body ?? "" };
   if (!draft.first && !words.title.trim() && !words.body.trim()) return settle(id, draft, null);
-  const first = draft.first ?? { ...words, projectId: draft.projectId ?? "" };
+  const first = draft.first ?? { ...words, projectId: draft.projectId ?? "", ...(draft.area === "work" ? { area: draft.area } : {}) };
   const kept = { ...draft, first };
   writeDraft(id, kept);
   let note: Note;
@@ -91,12 +91,14 @@ async function sendNewNote(call: Call, id: string, draft: Draft) {
   } catch (error) {
     if (!(error instanceof ApiRequestError) || error.status !== 409) throw error;
     // The key belongs to a note that said something else, so this is another one.
-    writeDraft(`${NEW_NOTE}${newIdempotencyKey()}`, { fields: words, projectId: draft.projectId ?? first.projectId, at: draft.at });
+    writeDraft(`${NEW_NOTE}${newIdempotencyKey()}`, { fields: words, projectId: draft.projectId ?? first.projectId, area: draft.area ?? first.area, at: draft.at });
     return settle(id, kept, null);
   }
   const filedAs = draft.projectId ?? first.projectId;
-  if (filedAs !== first.projectId) {
-    await call(`/v1/notes/${note.id}`, { method: "PATCH", body: { projectId: filedAs } }).catch((error: unknown) => {
+  const area = draft.area ?? first.area ?? "personal";
+  const moved = area !== (first.area ?? "personal");
+  if (filedAs !== first.projectId || moved) {
+    await call(`/v1/notes/${note.id}`, { method: "PATCH", body: { projectId: filedAs, ...(moved ? { area } : {}) } }).catch((error: unknown) => {
       // That project may be gone by now. The words matter more than where they are filed.
       if (!(error instanceof ApiRequestError) || (error.status !== 400 && error.status !== 404)) throw error;
     });

@@ -7,10 +7,12 @@ import { useEffect, useRef, useState } from "react";
 import { AddIcon, NotesIcon, PinIcon } from "@/components/nav-icons";
 import { NoteEditor } from "@/components/planning/note-editor";
 import { PlanPage, PlanSkeleton } from "@/components/planning/plan-page";
+import { SpaceChips } from "@/components/planning/segmented";
 import { AsyncErrorState, Button, Input } from "@/components/ui";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { allDrafts, isDraftHeld, NEW_NOTE, onDraftsChanged } from "@/lib/plan-drafts";
 import { noteName, whenSaved, type NoteSummary } from "@/lib/planning";
+import { useSpace } from "@/lib/space";
 import { usePlan } from "@/lib/use-planning";
 
 const STEP = 100;
@@ -28,8 +30,9 @@ export default function NotesPage() {
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(STEP);
+  const [space] = useSpace();
   const { data, error, loading, reload } = usePlan<{ notes: NoteSummary[]; hasMore: boolean }>(
-    `/v1/notes?limit=${limit}${search ? `&q=${encodeURIComponent(search)}` : ""}`,
+    `/v1/notes?limit=${limit}${space === "all" ? "" : `&area=${space}`}${search ? `&q=${encodeURIComponent(search)}` : ""}`,
     { keepPrevious: true, keepCopy: !search },
   );
   useEffect(() => {
@@ -61,7 +64,7 @@ export default function NotesPage() {
 
   const pinned = data?.notes.filter((note) => note.pinned) ?? [];
   const others = data?.notes.filter((note) => !note.pinned) ?? [];
-  const empty = data && !data.notes.length && !search && !waiting.length;
+  const empty = data && !data.notes.length && !search && space === "all" && !waiting.length;
 
   function startNote(key = newIdempotencyKey()) {
     // Not a page to fetch: it is this one, and it has to open without a connection.
@@ -83,8 +86,10 @@ export default function NotesPage() {
       <div className={`noteColumns${open ? " has-open" : ""}`}>
         {data && !empty ? (
           <div className="noteList">
+            <SpaceChips label="Show notes" />
             <Input type="search" aria-label="Search notes" placeholder="Search notes" value={typed} onChange={(event) => setTyped(event.target.value)} />
-            {search && !data.notes.length ? <p className="text-sm text-on-surface-soft">Nothing found for &ldquo;{search}&rdquo;.</p> : null}
+            {search && !data.notes.length ? <p className="text-sm text-on-surface-soft">Nothing found for &ldquo;{search}&rdquo;{space === "all" ? "" : ` in ${space}`}.</p> : null}
+            {!search && !data.notes.length && space !== "all" ? <p className="text-sm text-on-surface-soft">No {space} notes.</p> : null}
             {waiting.length ? (
               <section aria-label="Not saved yet" className="grid grid-cols-1 gap-2">
                 <h2 className="planHeading">Not saved yet</h2>

@@ -4,6 +4,7 @@ import NotesPage from "@/app/(app)/notes/[[...id]]/page";
 import { setDeviceUser } from "@/lib/device-user";
 import { allDrafts, writeDraft } from "@/lib/plan-drafts";
 import { installTestStorage } from "@/lib/test-storage";
+import { setSpace } from "@/lib/space";
 import { DraftSender } from "./draft-sender";
 
 const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), path: "/notes/new", query: "", router: { push: vi.fn(), replace: vi.fn() } }));
@@ -42,6 +43,15 @@ describe("the notes page", () => {
     fireEvent.change(await screen.findByLabelText("Note"), { target: { value: "Paint" } });
     await waitFor(() => expect(posts()).toHaveLength(1), { timeout: 3000 });
     expect(posts()[0].body).toMatchObject({ body: "Paint", projectId: "p1" });
+  });
+
+  it("files a note written in the work space under work, and lists only work", async () => {
+    setSpace("work");
+    openNotes();
+    fireEvent.change(await screen.findByLabelText("Note"), { target: { value: "Minutes" } });
+    await waitFor(() => expect(posts()).toHaveLength(1), { timeout: 3000 });
+    expect(posts()[0].body).toMatchObject({ body: "Minutes", area: "work" });
+    expect(mocks.apiCall.mock.calls.some(([path]) => path === "/v1/notes?limit=100&area=work")).toBe(true);
   });
 
   it("starts an empty note while the last one is still being saved, and saves both", async () => {

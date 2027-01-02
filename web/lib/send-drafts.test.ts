@@ -70,6 +70,17 @@ describe("sending what was typed and left", () => {
     expect(allDrafts()).toEqual({});
   });
 
+  it("files a new note under work, and moves one whose area was changed after its first save", async () => {
+    writeDraft("note:new:a", draft({ fields: { body: "One" }, area: "work" }));
+    writeDraft("note:new:b", draft({ fields: { body: "Two" }, first: { title: "", body: "Two", projectId: "" }, area: "work" }));
+    call.mockImplementation(async (_, options) => ({ id: "n1", title: "", body: options?.body?.body, version: 1 }));
+    await send();
+    const sent = call.mock.calls.map(([path, options]) => [options?.method, path, options?.body]);
+    expect(sent).toContainEqual(["POST", "/v1/notes", { title: "", body: "One", projectId: "", area: "work" }]);
+    expect(sent).toContainEqual(["POST", "/v1/notes", { title: "", body: "Two", projectId: "" }]);
+    expect(sent).toContainEqual(["PATCH", "/v1/notes/n1", { projectId: "", area: "work" }]);
+  });
+
   it("leaves another device's words alone, and leaves the choice to the person", async () => {
     writeDraft("note:n1", draft({ version: 3 }));
     call.mockImplementation(async (_, options) => { if (options?.method) throw refuse(409); return { body: "Theirs" }; });

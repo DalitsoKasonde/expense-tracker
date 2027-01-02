@@ -95,7 +95,7 @@ describe("a repeating task", () => {
     fireEvent.change(screen.getByLabelText("Remind me"), { target: { value: "7" } });
     fireEvent.click(screen.getByRole("button", { name: "Save task" }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0][2]).toEqual({ title: "Car service", dueDate: "2027-03-01", projectId: "", focusDate: "", repeats: "half_yearly", remindDays: 7 });
+    expect(writes()[0][2]).toEqual({ area: "personal", title: "Car service", dueDate: "2027-03-01", projectId: "", focusDate: "", repeats: "half_yearly", remindDays: 7 });
     fireEvent.click(screen.getByRole("button", { name: "New" }));
     fireEvent.change(await screen.findByLabelText("Task"), { target: { value: "Call" } });
     fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "2027-03-01" } });
@@ -103,7 +103,7 @@ describe("a repeating task", () => {
     fireEvent.change(screen.getByLabelText("Due date"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save task" }));
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes()[1][2]).toEqual({ title: "Call", dueDate: "", projectId: "", focusDate: "" });
+    expect(writes()[1][2]).toEqual({ area: "personal", title: "Call", dueDate: "", projectId: "", focusDate: "" });
   });
 });
 

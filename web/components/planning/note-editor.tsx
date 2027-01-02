@@ -8,6 +8,7 @@ import { GrowingTextarea } from "@/components/planning/growing-textarea";
 import { NoteConflict } from "@/components/planning/note-conflict";
 import { PlanAlert } from "@/components/planning/plan-page";
 import { ProjectSelect } from "@/components/planning/project-select";
+import { AreaChoice } from "@/components/planning/segmented";
 import { SaveState } from "@/components/planning/save-state";
 import { AsyncErrorState, buttonClass, ConfirmationDialog, EmptyState, LoadingSkeleton } from "@/components/ui";
 import { ApiRequestError, isApiNotFound } from "@/lib/api-error";
@@ -15,13 +16,18 @@ import { useApiCall } from "@/lib/client-api";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { NEW_NOTE, writeDraft } from "@/lib/plan-drafts";
 import { notifyPlanningChanged } from "@/lib/planning-bus";
-import { whenSaved, type Note } from "@/lib/planning";
+import { whenSaved, type Area, type Note } from "@/lib/planning";
+import { newArea } from "@/lib/space";
 import { useAutosave } from "@/lib/use-autosave";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 
 type Words = { title: string; body: string };
+type Filed = { projectId: string; area?: Area };
 const sameWords = (a: Words, b: Words) => a.title === b.title && a.body === b.body;
 const blankNote = (projectId: string): Note => ({ id: "", projectId: projectId || null, projectName: null, title: "", body: "", pinned: false, version: 0, updatedAt: "" });
+
+// Personal is what the server takes it for when nothing is said.
+const filedAs = (note: Note): Filed => ({ projectId: note.projectId ?? "", ...(note.area === "work" ? { area: note.area } : {}) });
 
 /**
  * One note, saved as it is typed.
@@ -46,7 +52,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
   const copying = usePlanChange();
   const removal = usePlanChange();
   // Like a new note's first save: repeated as it was until it is answered.
-  const copy = useRef<{ key: string; body: Words & { projectId: string } } | null>(null);
+  const copy = useRef<{ key: string; body: Words & Filed } | null>(null);
 
   // What the next save needs, read when it runs and not when it was typed.
   const saved = useRef<Note | null>(note);
@@ -56,7 +62,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
   const key = useRef(newKey);
   // The first save of a new note, repeated word for word until it is answered:
   // that is how the server knows a lost answer from a second note.
-  const first = useRef<(Words & { projectId: string }) | null>(null);
+  const first = useRef<(Words & Filed) | null>(null);
   // Sent, but the answer never came, so it may or may not have been saved.
   const unanswered = useRef<Words | null>(null);
 
@@ -87,10 +93,10 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
     }
   }
 
-  async function file(body: { pinned?: boolean; projectId?: string }) {
+  async function file(body: { pinned?: boolean; projectId?: string; area?: Area }) {
     const answer = await filing.change<Note>(`/v1/notes/${noteId.current}`, { method: "PATCH", body });
     // Only what was asked for: the words may be newer than the ones on screen.
-    if (answer.saved) setNote((now) => now && { ...now, pinned: answer.result.pinned, projectId: answer.result.projectId, projectName: answer.result.projectName });
+    if (answer.saved) setNote((now) => now && { ...now, pinned: answer.result.pinned, projectId: answer.result.projectId, projectName: answer.result.projectName, area: answer.result.area });
   }
 
   async function save(fields: Record<string, string>) {
@@ -101,7 +107,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
     } else {
       // Typed and rubbed out again: there is nothing to keep.
       if (!words.title.trim() && !words.body.trim()) return;
-      first.current ??= { ...words, projectId: base.projectId ?? "" };
+      first.current ??= { ...words, ...filedAs(base) };
       typing.keep();
       let created: Note;
       try {
@@ -122,7 +128,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
         throw error;
       }
       const sent = first.current;
-      const filedAs = saved.current!.projectId ?? "";
+      const filed = filedAs(saved.current!);
       adopt(created);
       // The first save made version 1. If the answer was a long time coming,
       // another device may have written over it since.
@@ -132,7 +138,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
       writeDraft(`${NEW_NOTE}${key.current}`, null);
       if (!sameWords(created, words)) await update(words, words);
       // Filed somewhere else while the first save was on its way.
-      if (filedAs !== sent.projectId) await file({ projectId: filedAs });
+      if (filed.projectId !== sent.projectId || filed.area !== sent.area) await file({ projectId: filed.projectId, area: filed.area ?? "personal" });
       announce();
     }
     notifyPlanningChanged();
@@ -140,7 +146,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
 
   const isNew = !note?.id;
   const typing = useAutosave(() => (noteId.current ? `note:${noteId.current}` : `${NEW_NOTE}${key.current}`), save, {
-    extra: () => (noteId.current ? { version: version.current } : { first: first.current ?? undefined, projectId: saved.current?.projectId ?? "" }),
+    extra: () => (noteId.current ? { version: version.current } : { first: first.current ?? undefined, projectId: saved.current?.projectId ?? "", area: saved.current?.area }),
     paused: conflict !== null,
   });
   const { restore, flush, state } = typing;
@@ -160,9 +166,11 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
   }, [adopt, loaded.data, restore, state]);
   useEffect(() => {
     const kept = id ? null : restore();
-    if (!kept) return;
-    first.current = kept.first ?? null;
-    if (kept.projectId) setNote((now) => now && { ...now, projectId: kept.projectId! });
+    if (id) return;
+    // Read here and not while drawing, as the server does not know which space this is.
+    const area = kept ? kept.area ?? "personal" : newArea();
+    setNote((now) => now && { ...now, area: now.area ?? area, projectId: kept?.projectId || now.projectId });
+    if (kept) first.current = kept.first ?? null;
   }, [id, restore]);
 
   // Giving the page the new note's address must not undo a move to another page,
@@ -209,7 +217,7 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
           onKeepBoth={async () => {
             const title = mine.title.trim() ? `${mine.title.trim().slice(0, 290)} (copy)` : "";
             const words = { title, body: mine.body };
-            copy.current ??= { key: newIdempotencyKey(), body: { ...words, projectId: note.projectId ?? "" } };
+            copy.current ??= { key: newIdempotencyKey(), body: { ...words, ...filedAs(note) } };
             const sent = copy.current;
             const made = await copying.change<Note>("/v1/notes", { method: "POST", ...sent });
             // Refused, so there is no copy yet and the next try may say something else.
@@ -257,6 +265,14 @@ export function NoteEditor({ id, newKey = "", projectId = "", onCreated, onDelet
             setNote(saved.current);
             typing.keep();
           }} />
+        {note.projectId ? null : (
+          <AreaChoice value={note.area ?? "personal"} onChange={(area) => {
+            if (!isNew) return void file({ area });
+            saved.current = { ...note, area };
+            setNote(saved.current);
+            typing.keep();
+          }} />
+        )}
         {conflict ? <p className="text-xs text-on-surface-soft">Not saved yet</p> : (
           <SaveState state={state} error={typing.error} saved={isNew ? "Saved as you type" : `Saved ${whenSaved(note.updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`} onRetry={() => void flush()} />
         )}

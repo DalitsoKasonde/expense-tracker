@@ -221,7 +221,11 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	today := func() string { return dashboardAsOf(s.now()).Format(time.DateOnly) }
 
 	router.Get("/v1/today", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
-		return plan.Today(r.Context(), userID, today())
+		area, err := areaFilter(r)
+		if err != nil {
+			return nil, err
+		}
+		return plan.Today(r.Context(), userID, today(), area)
 	}))
 	router.Get("/v1/readings", s.planningRoute(http.StatusOK, s.dailyReadings))
 
@@ -326,7 +330,11 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		if err != nil {
 			return nil, err
 		}
-		notes, more, err := plan.Notes(r.Context(), userID, project, search, page)
+		area, err := areaFilter(r)
+		if err != nil {
+			return nil, err
+		}
+		notes, more, err := plan.Notes(r.Context(), userID, project, area, search, page)
 		return map[string]any{"notes": notes, "hasMore": more}, err
 	}))
 	router.Post("/v1/notes", createPlanned(s, plan.CreateNote, plan.Note))
@@ -494,6 +502,11 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	router.Get("/v1/photos/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
 		return plan.Photo(r.Context(), userID, id)
 	}))
+}
+
+func areaFilter(r *http.Request) (string, error) {
+	area := r.URL.Query().Get("area")
+	return area, oneOf(area, "area", "", "personal", "work")
 }
 
 // normalizeOptionalCurrency puts a currency that was sent in its usual form.

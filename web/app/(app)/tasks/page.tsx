@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { AddIcon, TasksIcon } from "@/components/nav-icons";
 import { PlanAlert, PlanPage, PlanSection, PlanSkeleton } from "@/components/planning/plan-page";
-import { AREA_FILTERS, Chips, type AreaFilter } from "@/components/planning/segmented";
+import { SpaceChips } from "@/components/planning/segmented";
 import { TaskRow, TodayToggle } from "@/components/planning/task-row";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { AsyncErrorState, Button, buttonClass } from "@/components/ui";
 import { groupByDate, planningDate, taskArea, type Task } from "@/lib/planning";
+import { useSpace } from "@/lib/space";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 
 type TaskList = { tasks: Task[]; hasMore: boolean };
@@ -15,7 +16,7 @@ const DONE_STEP = 20;
 const MOST = 500;
 
 export default function TasksPage() {
-  const [area, setArea] = useState<AreaFilter>("all");
+  const [area] = useSpace();
   const [doneLimit, setDoneLimit] = useState(DONE_STEP);
   const open = usePlan<TaskList>(`/v1/tasks?status=open&limit=${MOST}`);
   const done = usePlan<TaskList>(`/v1/tasks?status=done&limit=${doneLimit}`, { keepPrevious: true });
@@ -43,7 +44,7 @@ export default function TasksPage() {
       ) : null}
       {open.data && !none ? (
         <>
-          <Chips label="Show tasks" options={[...AREA_FILTERS]} value={area} onChange={setArea} />
+          <SpaceChips label="Show tasks" />
           <div className="grid max-w-4xl gap-6">
             {groups.map(({ name, tasks }) => <TaskGroup key={name} name={name} count={tasks.length} tasks={tasks} today={today} change={change} />)}
             {groups.length ? null : <p className="text-sm text-on-surface-soft">Nothing left to do{area === "all" ? "" : ` in ${area}`}.</p>}

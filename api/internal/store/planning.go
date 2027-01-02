@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -68,6 +69,8 @@ type Task struct {
 	RemindDays *int `json:"remindDays"`
 	// When the one that follows this is due, once this is finished.
 	NextDue *string `json:"nextDue"`
+	// "work" or "personal": its project's, or its own when it is in none.
+	Area string `json:"area"`
 }
 
 // TaskDetail answers everything asked of one task, so what a client keeps of it
@@ -88,6 +91,7 @@ type Note struct {
 	Version   int32     `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Area      string    `json:"area"`
 }
 
 // NoteSummary is a note in a list. It has no body and no version, so that the
@@ -102,6 +106,7 @@ type NoteSummary struct {
 	Pinned      bool      `json:"pinned"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	Area        string    `json:"area"`
 }
 
 // Clearable is a field that can be left alone, set, or cleared. An empty value
@@ -150,6 +155,8 @@ type TaskInput struct {
 	Repeats *string `json:"repeats,omitempty"`
 	// Minus one for no email.
 	RemindDays *int `json:"remindDays,omitempty"`
+	// Counts only while it is in no project.
+	Area *string `json:"area,omitempty"`
 	// Only when changing: the words as they were when the person began typing
 	// over them. It stops one device from silently replacing another's.
 	TypedOver struct {
@@ -163,6 +170,8 @@ type NoteInput struct {
 	Body      *string   `json:"body,omitempty"`
 	ProjectID Clearable `json:"projectId,omitzero"`
 	Pinned    *bool     `json:"pinned,omitempty"`
+	// Counts only while it is in no project.
+	Area *string `json:"area,omitempty"`
 	// The version the person was looking at, needed to change the words. It stops
 	// one device from silently replacing what was written on another.
 	Version *int32 `json:"version,omitempty"`
@@ -273,6 +282,7 @@ func (input *TaskInput) check() error {
 		checkDate("focusDate", input.FocusDate),
 		checkLink("project", input.ProjectID),
 		checkLink("task", input.ParentID),
+		checkChoice("area", input.Area, "personal", "work"),
 		input.checkRepeat(),
 	)
 }
@@ -282,6 +292,7 @@ func (input *NoteInput) check() error {
 		checkText("title", input.Title, 300, false),
 		checkText("body", input.Body, 100_000, false),
 		checkLink("project", input.ProjectID),
+		checkChoice("area", input.Area, "personal", "work"),
 	)
 }
 
@@ -432,6 +443,12 @@ func (s *PlanningStore) DeleteProject(ctx context.Context, userID, id string) er
 	if err := lockBoard(ctx, tx, userID); err != nil {
 		return err
 	}
+	// What was in it is kept, and stays in the space it was seen in.
+	for _, table := range []string{"tasks", "notes"} {
+		if _, err := tx.Exec(ctx, `update `+table+` t set area = p.area from projects p where p.user_id = $1 and p.id = $2 and t.project_id = p.id`, userID, id); err != nil {
+			return planningError(err)
+		}
+	}
 	tag, err := tx.Exec(ctx, `delete from projects where user_id = $1 and id = $2`, userID, id)
 	if err != nil {
 		return planningError(err)
@@ -454,12 +471,16 @@ func (s *PlanningStore) change(ctx context.Context, sql string, args ...any) err
 	return nil
 }
 
+// A subtask goes with its task. It goes with taskSelect.
+const taskArea = `coalesce(project.area, parent.area, t.area)`
+
 const taskSelect = `
 	select t.id::text, project.id::text, project.name, project.area, parent.id::text, parent.title,
 	       t.title, t.details, t.status, t.due_date::text, t.focus_date::text, t.completed_at,
 	       (select count(*) from tasks c where c.parent_id = t.id)::int,
 	       (select count(*) from tasks c where c.parent_id = t.id and c.status = 'done')::int,
-	       t.created_at, t.updated_at, t.repeats, t.repeats_from::text, t.remind_days, follower.due_date::text
+	       t.created_at, t.updated_at, t.repeats, t.repeats_from::text, t.remind_days, follower.due_date::text,
+	       ` + taskArea + `
 	from tasks t
 	left join tasks follower on follower.id = t.next_id
 	left join tasks parent on parent.id = t.parent_id
@@ -542,14 +563,14 @@ func (s *PlanningStore) CreateTask(ctx context.Context, tx pgx.Tx, userID string
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `
-		insert into tasks (user_id, title, details, project_id, parent_id, status, due_date, focus_date, repeats, repeats_from, remind_days, completed_at, position)
+		insert into tasks (user_id, title, details, project_id, parent_id, status, due_date, focus_date, repeats, repeats_from, remind_days, completed_at, area, position)
 		values ($1, $2, coalesce($3, ''), nullif($4::text, '')::uuid, nullif($5::text, '')::uuid, coalesce($6::text, 'todo'),
 		        nullif($7::text, '')::date, nullif($8::text, '')::date,
 		        nullif($9::text, ''), case when $9::text <> '' then nullif($7::text, '')::date end, nullif($10::integer, -1),
-		        case when $6::text = 'done' then now() end,
+		        case when $6::text = 'done' then now() end, coalesce($11::text, 'personal'),
 		        (select coalesce(max(position), 0) + 1 from tasks where user_id = $1 and status = coalesce($6::text, 'todo')))
 		returning id::text
-	`, userID, input.Title, input.Details, input.ProjectID.value, input.ParentID.value, input.Status, input.DueDate.value, input.FocusDate.value, input.Repeats, input.RemindDays).Scan(&id); err != nil {
+	`, userID, input.Title, input.Details, input.ProjectID.value, input.ParentID.value, input.Status, input.DueDate.value, input.FocusDate.value, input.Repeats, input.RemindDays, input.Area).Scan(&id); err != nil {
 		return "", planningError(err)
 	}
 	return id, nil
@@ -606,12 +627,14 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string,
 		      else coalesce(nullif($7::text, '')::date, due_date) end,
 		    remind_days = case when $7::text = '' then null else nullif(coalesce($12::integer, remind_days), -1) end,
 		    completed_at = case when coalesce($6, status) = 'done' then coalesce(completed_at, now()) end,
+		    -- Taken out of a project, it stays in the space it was seen in.
+		    area = coalesce($13::text, case when $5::text is not null then (select p.area from projects p where p.id = project_id) end, area),
 		    position = case when coalesce($6, status) = status and ($5::text is null or nullif($5, '')::uuid is not distinct from project_id) then position
 		                    else (select coalesce(max(o.position), 0) + 1 from tasks o where o.user_id = $1 and o.status = coalesce($6, tasks.status)) end,
 		    updated_at = now()
 		where user_id = $1 and id = $2 and ($9::text is null or title = $9) and ($10::text is null or details = $10)
 	`, userID, id, input.Title, input.Details, input.ProjectID.value, input.Status, input.DueDate.value, input.FocusDate.value,
-		input.TypedOver.Title, input.TypedOver.Details, input.Repeats, input.RemindDays)
+		input.TypedOver.Title, input.TypedOver.Details, input.Repeats, input.RemindDays, input.Area)
 	if err != nil {
 		return TaskDetail{}, planningError(err)
 	}
@@ -715,16 +738,17 @@ func (s *PlanningStore) settled(ctx context.Context, tx pgx.Tx, userID, id strin
 
 const notePreview = 280
 
-func (s *PlanningStore) Notes(ctx context.Context, userID, project, query string, page Page) ([]NoteSummary, bool, error) {
+func (s *PlanningStore) Notes(ctx context.Context, userID, project, area, query string, page Page) ([]NoteSummary, bool, error) {
 	items, err := collect[NoteSummary](ctx, s.db, `
-		select n.id::text, n.project_id::text, p.name, n.title, left(n.body, $5), length(n.body) > $5, n.pinned, n.created_at, n.updated_at
+		select n.id::text, n.project_id::text, p.name, n.title, left(n.body, $5), length(n.body) > $5, n.pinned, n.created_at, n.updated_at, coalesce(p.area, n.area)
 		from notes n left join projects p on p.id = n.project_id
 		where n.user_id = $1
 		  and case $2 when '' then true when 'none' then n.project_id is null else n.project_id::text = lower($2) end
 		  and ($3 = '' or strpos(lower(n.title || ' ' || n.body), lower($3)) > 0)
+		  and ($7 = '' or coalesce(p.area, n.area) = $7)
 		order by n.pinned desc, n.updated_at desc, n.id
 		limit $4 offset $6
-	`, userID, project, query, page.Limit+1, notePreview, page.Offset)
+	`, userID, project, query, page.Limit+1, notePreview, page.Offset, area)
 	if err != nil {
 		return nil, false, err
 	}
@@ -732,7 +756,7 @@ func (s *PlanningStore) Notes(ctx context.Context, userID, project, query string
 	return items, more, nil
 }
 
-const noteColumns = `n.id::text, n.project_id::text, p.name, n.title, n.body, n.pinned, n.version, n.created_at, n.updated_at`
+const noteColumns = `n.id::text, n.project_id::text, p.name, n.title, n.body, n.pinned, n.version, n.created_at, n.updated_at, coalesce(p.area, n.area)`
 
 func (s *PlanningStore) Note(ctx context.Context, userID, id string) (Note, error) {
 	return one[Note](ctx, s.db, `
@@ -751,10 +775,10 @@ func (s *PlanningStore) CreateNote(ctx context.Context, tx pgx.Tx, userID string
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `
-		insert into notes (user_id, title, body, project_id, pinned)
-		values ($1, coalesce($2, ''), coalesce($3, ''), nullif($4::text, '')::uuid, coalesce($5, false))
+		insert into notes (user_id, title, body, project_id, pinned, area)
+		values ($1, coalesce($2, ''), coalesce($3, ''), nullif($4::text, '')::uuid, coalesce($5, false), coalesce($6::text, 'personal'))
 		returning id::text
-	`, userID, input.Title, input.Body, input.ProjectID.value, input.Pinned).Scan(&id); err != nil {
+	`, userID, input.Title, input.Body, input.ProjectID.value, input.Pinned, input.Area).Scan(&id); err != nil {
 		return "", planningError(err)
 	}
 	return id, nil
@@ -780,12 +804,13 @@ func (s *PlanningStore) UpdateNote(ctx context.Context, userID, id string, input
 		set title = coalesce($3, title), body = coalesce($4, body),
 		    project_id = case when $5::text is null then project_id else nullif($5, '')::uuid end,
 		    pinned = coalesce($6, pinned),
+		    area = coalesce($9::text, case when $5::text is not null then (select p.area from projects p where p.id = project_id) end, area),
 		    version = case when $8 then version + 1 else version end,
 		    updated_at = case when $8 then now() else updated_at end
 		where user_id = $1 and id = $2 and ($7::int is null or version = $7)
 		returning *)
 		select `+noteColumns+` from n left join projects p on p.id = n.project_id
-	`, userID, id, input.Title, input.Body, input.ProjectID.value, input.Pinned, input.Version, edits)
+	`, userID, id, input.Title, input.Body, input.ProjectID.value, input.Pinned, input.Version, edits, input.Area)
 	if errors.Is(err, ErrNotFound) {
 		if _, err = s.Note(ctx, userID, id); err == nil {
 			err = ErrNoteChanged
@@ -822,6 +847,8 @@ type Today struct {
 	Bills []Bill `json:"bills"`
 	// When the money may run out, for someone who has said what they expect.
 	Short *RunningShort `json:"short"`
+	// Whether there is anything for work, and so two spaces to choose between.
+	HasWork bool `json:"hasWork"`
 }
 
 const todayLimit = 500
@@ -845,15 +872,16 @@ func arrangeToday(date string, tasks []Task) Today {
 }
 
 // Today leaves out work in projects that are finished or put away, and subtasks
-// of a task that is already done.
-func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, error) {
+// of a task that is already done. Given an area, it has only that one's tasks,
+// projects and notes.
+func (s *PlanningStore) Today(ctx context.Context, userID, date, area string) (Today, error) {
 	tasks, err := collect[Task](ctx, s.db, taskSelect+`
 		where t.user_id = $1
 		  and (t.focus_date = $2::date or (t.status <> 'done' and (t.due_date <= $2::date or t.focus_date < $2::date)))
-		  and `+stillWanted+`
+		  and `+stillWanted+` and ($4 = '' or `+taskArea+` = $4)
 		order by t.focus_date is distinct from $2::date, t.status = 'done', t.due_date nulls last, t.position, t.created_at, t.id
 		limit $3
-	`, userID, date, todayLimit+1)
+	`, userID, date, todayLimit+1, area)
 	if err != nil {
 		return Today{}, err
 	}
@@ -863,7 +891,10 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, 
 	if today.Projects, err = s.Projects(ctx, userID, "active"); err != nil {
 		return Today{}, err
 	}
-	if today.Notes, _, err = s.Notes(ctx, userID, "", "", Page{Limit: 5}); err != nil {
+	if area != "" {
+		today.Projects = slices.DeleteFunc(today.Projects, func(project Project) bool { return project.Area != area })
+	}
+	if today.Notes, _, err = s.Notes(ctx, userID, "", area, "", Page{Limit: 5}); err != nil {
 		return Today{}, err
 	}
 	if today.Goals, err = s.Goals(ctx, userID, false); err != nil {
@@ -883,6 +914,11 @@ func (s *PlanningStore) Today(ctx context.Context, userID, date string) (Today, 
 	if today.Short, err = s.runningShort(ctx, userID, date); err != nil {
 		return Today{}, err
 	}
-	err = s.db.QueryRow(ctx, `select (select id::text from photos where user_id = $1 and goal_id is null)`, userID).Scan(&today.PhotoID)
+	err = s.db.QueryRow(ctx, `
+		select (select id::text from photos where user_id = $1 and goal_id is null),
+		       exists (select 1 from projects where user_id = $1 and area = 'work' and status in ('active', 'on_hold'))
+		       or exists (select 1 from tasks where user_id = $1 and area = 'work' and project_id is null)
+		       or exists (select 1 from notes where user_id = $1 and area = 'work' and project_id is null)
+	`, userID).Scan(&today.PhotoID, &today.HasWork)
 	return today, err
 }

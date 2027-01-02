@@ -7,6 +7,7 @@ import TasksPage from "@/app/(app)/tasks/page";
 import TodayPage from "@/app/(app)/today/page";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { ApiRequestError } from "@/lib/api-error";
+import { setSpace } from "@/lib/space";
 import { planningDate, type Project, type Task } from "@/lib/planning";
 
 const mocks = vi.hoisted(() => ({ apiCall: vi.fn(), path: "/today", query: "", entry: { open: false, onFinished: () => {} }, router: { push: vi.fn(), replace: vi.fn() } }));
@@ -31,6 +32,7 @@ let answers: Record<string, unknown>;
 const writes = () => mocks.apiCall.mock.calls.filter(([, call]) => call?.method).map(([path, call]) => [call.method, path, call.body]);
 
 beforeEach(() => {
+  setSpace("all");
   mocks.path = "/today";
   mocks.router.push.mockClear();
   mocks.router.replace.mockClear();
@@ -81,6 +83,39 @@ describe("Today", () => {
     expect(tick).toBeChecked();
     expect(await screen.findByRole("alert")).toHaveTextContent(/not saved/);
     expect(tick).not.toBeChecked();
+  });
+});
+
+describe("the space that is shown", () => {
+  const plan = { date: today, focus: [], overdue: [], dueToday: [], earlier: [], hasMoreTasks: false, projects: [], notes: [], habits: [], days: [] };
+
+  it("is offered on Today only once there is something for work", async () => {
+    answers["/v1/today"] = { ...plan, hasWork: false };
+    render(<TodayPage />);
+    await screen.findByText("What would make today a good day?");
+    expect(screen.queryByRole("group", { name: "Show on Today" })).not.toBeInTheDocument();
+  });
+
+  it("leaves only work on Today, and holds on the other pages and for what is added", async () => {
+    answers["/v1/today"] = { ...plan, hasWork: true };
+    answers["/v1/today?area=work"] = { ...plan, hasWork: true, focus: [task("report", { area: "work", focusDate: today })] };
+    const view = render(<TodayPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Work" }));
+    expect(await screen.findByText("report")).toBeInTheDocument();
+    expect(screen.queryByText(/12,480\.00/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Habits" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Only work is shown here/)).toBeInTheDocument();
+    view.unmount();
+
+    answers["/v1/tasks?status=open"] = { tasks: [task("invoice", { area: "work" }), task("passport", { area: "personal" })], hasMore: false };
+    answers["/v1/tasks?status=done"] = { tasks: [], hasMore: false };
+    render(<><TasksPage /><QuickAddButton className="" initialTab="task">Add</QuickAddButton></>);
+    expect(await screen.findByText("invoice")).toBeInTheDocument();
+    expect(screen.queryByText("passport")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(await screen.findByLabelText("Task"), { target: { value: "Timesheet" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save task" }));
+    await waitFor(() => expect(writes()[0]?.[2]).toMatchObject({ title: "Timesheet", area: "work" }));
   });
 });
 
@@ -173,7 +208,7 @@ describe("Add", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save task" }));
     await waitFor(() => expect(screen.queryByLabelText("Task")).not.toBeInTheDocument());
     // Opened from Today, so it is for today unless switched off.
-    expect(writes()).toEqual([["POST", "/v1/tasks", { title: "Buy ink", dueDate: "", projectId: "", focusDate: today }]]);
+    expect(writes()).toEqual([["POST", "/v1/tasks", { area: "personal", title: "Buy ink", dueDate: "", projectId: "", focusDate: today }]]);
   });
 
   it("tries again under the same key after losing the connection", async () => {

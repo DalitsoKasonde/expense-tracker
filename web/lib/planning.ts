@@ -48,6 +48,8 @@ export type Task = {
   remindDays?: number | null;
   /** When the one that follows is due, once this is finished. */
   nextDue?: string | null;
+  /** Its project's, or its own when it is in none. */
+  area?: Area;
 };
 
 export type TaskDetail = Task & { subtasks: Task[] };
@@ -61,6 +63,7 @@ export type NoteSummary = {
   shortened: boolean;
   pinned: boolean;
   updatedAt: string;
+  area?: Area;
 };
 
 export type Note = {
@@ -72,6 +75,8 @@ export type Note = {
   pinned: boolean;
   version: number;
   updatedAt: string;
+  /** Its project's, or its own when it is in none. Missing from an older copy. */
+  area?: Area;
 };
 
 /** A savings goal in Money that a goal is paid for with. */
@@ -148,6 +153,8 @@ export type TodayPlan = {
   earlier: Task[];
   hasMoreTasks: boolean;
   projects: Project[];
+  /** Whether there is anything for work, and so two spaces to choose between. */
+  hasWork?: boolean;
   notes: NoteSummary[];
   /** These are missing from an answer saved before the API sent them. */
   goals?: Goal[];
@@ -303,8 +310,8 @@ export function clockTime(time: Date) {
 }
 
 /** A task outside any project is personal: work that matters has a project. */
-export function taskArea(task: Pick<Task, "projectArea">): Area {
-  return task.projectArea ?? "personal";
+export function taskArea(task: Pick<Task, "projectArea" | "area">): Area {
+  return task.area ?? task.projectArea ?? "personal";
 }
 
 export type TaskGroup = { name: string; tasks: Task[] };

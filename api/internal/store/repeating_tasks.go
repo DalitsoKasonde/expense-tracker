@@ -72,8 +72,8 @@ func carryOn(ctx context.Context, tx pgx.Tx, userID, id, before, date string) er
 	}
 	if _, err := tx.Exec(ctx, `
 		with added as (
-		  insert into tasks (user_id, project_id, title, details, due_date, repeats, repeats_from, remind_days, position)
-		  select user_id, project_id, title, details, $3::date, repeats, repeats_from, remind_days,
+		  insert into tasks (user_id, project_id, title, details, due_date, repeats, repeats_from, remind_days, area, position)
+		  select user_id, project_id, title, details, $3::date, repeats, repeats_from, remind_days, area,
 		         (select coalesce(max(position), 0) + 1 from tasks where user_id = $1 and status = 'todo')
 		  from tasks where user_id = $1 and id = $2
 		  returning id
