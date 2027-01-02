@@ -51,6 +51,15 @@ describe("Expenses navigation", () => {
     for (const link of screen.getAllByRole("link", { name: "Today" })) expect(link).not.toHaveAttribute("aria-current", "page");
   });
 
+  it("keeps the pages used less behind More", () => {
+    mocks.path = "/today";
+    render(<SectionTabs />);
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Today", "Week", "Calendar", "Goals"]);
+    fireEvent.click(screen.getByRole("button", { name: "More pages" }));
+    expect(screen.getByRole("link", { name: "Ask AI" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "News" })).toBeInTheDocument();
+  });
+
   it("brings the open page's tab into view when the row is wider than the phone", () => {
     mocks.path = "/habits";
     const box = (left: number, width: number) => ({ left, width }) as DOMRect;

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Today is calmer. It opens on your main three tasks, your habits and anything that cannot wait, such as a bill that is due. Other tasks you chose wait under "if there is time", and Do first moves one up. Everything else is under More, and you can choose what stays at the top. On a phone, Habits, Ask AI and News are now behind More in the row across the top
 - News is new: headlines from the sources you choose, such as Lusaka Times, News Diggers, BBC Africa or Vatican News, newest first. A story opens on the site that wrote it. Read later keeps it in your reading list, where you can also add books and courses, mark what you are reading and have finished, and write down what you learned
 - Ask AI is new: questions written for you from what is already in the app, to open in ChatGPT, Claude, Gemini or Perplexity. Plan your day or week, break a project into steps, review your budget, or get through to payday. You see and can change every word first, and nothing is sent until you open it
 - Work and personal can be kept apart. Choose All, Personal or Work on Today, Projects, Tasks or Notes and all four follow. In Work, Today leaves out your bills, habits, goals, money and readings. A project decides for everything in it; a task or note in no project now has its own choice. What you already have without a project starts as personal
