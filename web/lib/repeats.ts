@@ -46,7 +46,8 @@ export function repeatText(repeats: Repeats, from: string) {
 
 export function reminderText(value: string) {
   if (value === "") return "";
-  return value === "0" ? "At 07:00, if it is not done." : "At 07:00, and again on the day if it is not done.";
+  const when = value === "0" ? "At 07:00, if it is not done" : "At 07:00, and again on the day if it is not done";
+  return `${when}. By email, and on your phone if you turned that on in Settings.`;
 }
 
 /** A repeating task that was just finished, and when the next one is due. */

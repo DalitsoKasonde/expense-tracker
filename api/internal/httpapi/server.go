@@ -19,6 +19,7 @@ import (
 	"github.com/dalitsokasonde/expense-tracker/api/internal/config"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/mail"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/plans"
+	"github.com/dalitsokasonde/expense-tracker/api/internal/push"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
 )
 
@@ -58,6 +59,10 @@ type Server struct {
 	marketStocks    marketStockDirectoryCache
 	// One backup at a time, whoever asked for it.
 	backingUp sync.Mutex
+
+	push    *store.PushStore
+	pushing sync.Mutex
+	pusher  push.Sender
 }
 
 // New builds the server and its HTTP handler. Prefer NewServer when the caller
@@ -94,6 +99,7 @@ func NewServer(cfg config.Config, db *pgxpool.Pool) *Server {
 		admin:            store.NewAdminStore(db),
 		feedback:         store.NewFeedbackStore(db),
 		planning:         store.NewPlanningStore(db),
+		push:             store.NewPushStore(db),
 		now:              time.Now,
 		authTokens:       store.NewAuthTokenStore(db),
 		loginPins:        store.NewLoginPINStore(db),
@@ -196,6 +202,7 @@ func (s *Server) registerRoutes(router chi.Router) {
 		protected.Post("/v1/reports/email", s.emailReport)
 
 		s.registerPlanningRoutes(protected)
+		s.registerPushRoutes(protected)
 
 		// Accounts
 		protected.Get("/v1/accounts", s.listAccounts)

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 
 const items: Array<{ href: Route; label: string }> = [
   { href: "/settings/preferences", label: "Preferences" },
+  { href: "/settings/notifications" as Route, label: "Notifications" },
   { href: "/settings/accounts", label: "Accounts" },
   { href: "/settings/categories", label: "Categories" },
   { href: "/settings/income-sources", label: "Income" },

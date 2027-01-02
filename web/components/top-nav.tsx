@@ -162,7 +162,7 @@ export function TopNav({ initials, email }: TopNavProps) {
                   </div>
                 ) : null}
                 {!notificationsError && notificationsLoading ? <span className="text-sm text-on-surface-soft">Loading notifications...</span> : null}
-                {!notificationsError && notificationsEnabled === false ? <span className="text-sm text-on-surface-soft">Notifications are off. Turn them on in Preferences if you want alerts here.</span> : null}
+                {!notificationsError && notificationsEnabled === false ? <span className="text-sm text-on-surface-soft">Notices are off. Turn them on in Preferences if you want them here.</span> : null}
               </div>
               {notificationsEnabled ? (
                 notificationItems.length ? (

@@ -22,7 +22,7 @@ export function RepeatField({ value, from, onChange }: { value: string; /** The 
 
 export function ReminderField({ value, dated, onChange }: { value: string; dated: boolean; onChange: (value: string) => void }) {
   return (
-    <Field label="Email me" hint={dated ? reminderText(value) || undefined : NEEDS_DATE}>
+    <Field label="Remind me" hint={dated ? reminderText(value) || undefined : NEEDS_DATE}>
       {(props) => (
         <Select {...props} disabled={!dated} value={value} onChange={(event) => onChange(event.target.value)}>
           {Object.entries(REMINDER_LABELS).sort(([a], [b]) => Number(a || -1) - Number(b || -1)).map(([one, label]) => <option key={one} value={one}>{label}</option>)}

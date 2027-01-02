@@ -131,3 +131,39 @@ self.addEventListener("fetch", (event) => {
     })
   );
 });
+
+// A message from the server, already decrypted by the browser. Something has to
+// be shown for every one, or the browser stops delivering them.
+self.addEventListener("push", (event) => {
+  let note = {};
+  try {
+    note = event.data?.json() ?? {};
+  } catch {
+    // Shown as a plain reminder below.
+  }
+  event.waitUntil(
+    self.registration.showNotification(note.title || "You have a reminder", {
+      body: note.body || "Tap to open the app.",
+      icon: "/icon-192.png",
+      tag: note.tag || "reminder",
+      data: { url: note.url || "/today" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const asked = new URL(event.notification.data?.url || "/today", self.location.origin);
+  // Only ever a page of this app.
+  const url = asked.origin === self.location.origin ? asked.href : self.location.origin + "/today";
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      // One already there is brought forward and not navigated, in case
+      // something is being typed in it.
+      const open = windows.find((client) => client.url === url);
+      if (open) return open.focus();
+      return self.clients.openWindow(url);
+    })()
+  );
+});

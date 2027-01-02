@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Notifications on your phone: one short reminder soon after 07:00, on days when a bill, a task or a bond payment needs you, and a warning once when money may run short. Turn them on for each phone or computer in Settings › Notifications, choose what to hear about, and send yourself a test. Amounts stay hidden unless you ask for them, and signing out turns them off on that device. On an iPhone, add the app to your home screen first
 - Forecast is new, in Money: what you are likely to have to spend on each of the next 60 days, and the lowest it should get. It starts from your cash, bank and mobile money, adds the money you say you expect and your bond payments, and takes off your bills and what you usually spend each day. Savings are not counted. If you may run short, Today says when and by how much, and the forecast says if paying one bill later would be enough
 - A project can have a budget: one amount for the whole of it, with what is left shown on its page and in the list of projects. Choose the project when you add or edit an expense, and the message after saving says what is left. Add past entries puts in things you already paid for. A fee counts toward the same project as its payment, and project spending still counts in your monthly budget
 - Tasks can repeat: every week, 2 weeks, month, 3 months, 6 months or year. Finishing one adds the next with its new date, and Undo takes it back if you ticked it by mistake. Ones you missed do not pile up

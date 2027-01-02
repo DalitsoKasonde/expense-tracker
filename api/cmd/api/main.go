@@ -48,6 +48,7 @@ func main() {
 	// has to be up anyway costs nothing extra.
 	api.StartDigestScheduler(context.Background())
 	api.StartBackupScheduler(context.Background())
+	api.StartPushScheduler(context.Background())
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
