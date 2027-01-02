@@ -213,8 +213,8 @@ func (s *PlanningStore) Budget(ctx context.Context, userID, month, date string) 
 	if month > current {
 		return Budget{}, invalid("that month has not come yet")
 	}
-	currency := ""
-	if err := s.db.QueryRow(ctx, `select coalesce((select default_currency from user_preferences where user_id = $1), 'ZMW')`, userID).Scan(&currency); err != nil {
+	currency, err := s.defaultCurrency(ctx, userID)
+	if err != nil {
 		return Budget{}, err
 	}
 	from, next := first.AddDate(0, -usualMonths, 0), first.AddDate(0, 1, 0)
