@@ -423,6 +423,43 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		return plan.SkipBill(r.Context(), userID, id, today(), skip.Date, skip.Skipped)
 	}))
 
+	router.Get("/v1/forecast", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		return plan.Forecast(r.Context(), userID, today())
+	}))
+	router.Post("/v1/forecast/everyday", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		input, err := readBody[struct {
+			AmountMinor *int64 `json:"amountMinor"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		return plan.SetEveryday(r.Context(), userID, today(), input.AmountMinor)
+	}))
+	router.Post("/v1/forecast/decline", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		input, err := readBody[struct {
+			AmountMinor int64 `json:"amountMinor"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		return plan.DeclineIncome(r.Context(), userID, today(), input.AmountMinor)
+	}))
+	router.Post("/v1/expected-income", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.ExpectedIncomeInput) (string, error) {
+		if err := normalizeOptionalCurrency(input.Currency); err != nil {
+			return "", err
+		}
+		return plan.CreateExpectedIncome(ctx, tx, userID, today(), input)
+	}, func(ctx context.Context, userID, id string) (store.ExpectedIncome, error) {
+		return plan.ExpectedIncome(ctx, userID, id, today())
+	}))
+	router.Patch("/v1/expected-income/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.ExpectedIncomeInput) (store.ExpectedIncome, error) {
+		if err := normalizeOptionalCurrency(input.Currency); err != nil {
+			return store.ExpectedIncome{}, err
+		}
+		return plan.UpdateExpectedIncome(ctx, userID, id, today(), input)
+	}))
+	router.Delete("/v1/expected-income/{id}", s.deletePlanned(plan.DeleteExpectedIncome))
+
 	router.Get("/v1/budgets", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
 		date := today()
 		return plan.Budget(r.Context(), userID, cmp.Or(r.URL.Query().Get("month"), date[:len("2006-01")]), date)

@@ -1,6 +1,7 @@
 /** Projects, tasks, notes, goals, habits and weeks as the API sends them, and how they read on screen. */
 
 import type { Bill, CalendarBill } from "./bills";
+import type { RunningShort } from "./forecast";
 import type { Repeats } from "./repeats";
 
 export type Area = "personal" | "work";
@@ -151,6 +152,7 @@ export type TodayPlan = {
   /** These are missing from an answer saved before the API sent them. */
   goals?: Goal[];
   photoId?: string | null;
+  short?: RunningShort | null;
   habits?: Habit[];
   days?: PlannedDay[];
   /** Late, or due within days. */

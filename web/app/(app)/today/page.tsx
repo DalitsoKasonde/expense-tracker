@@ -8,6 +8,7 @@ import { TodayIcon } from "@/components/nav-icons";
 import { BillsSoon } from "@/components/planning/bills";
 import { DailyReadings } from "@/components/planning/daily-readings";
 import { DayHero } from "@/components/planning/day-hero";
+import { ShortWarning } from "@/components/planning/forecast-parts";
 import { GoalRow } from "@/components/planning/goal-board";
 import { HabitTicks } from "@/components/planning/habits";
 import { usePayBill } from "@/components/planning/pay-bill";
@@ -39,6 +40,8 @@ export default function TodayPage() {
       <DayHero name={session?.user?.name} summary={summary} photoId={plan?.photoId} />
       <PageShell className="planPage">
         <PlanAlert message={changeError} />
+        {/* A copy from another day would warn about one that may be over. */}
+        {plan?.short && plan.date === day ? <ShortWarning short={plan.short} date={day} /> : null}
         <DailyReadings />
         <div className="todayColumns">
           <div className="grid grid-cols-1 content-start gap-7">

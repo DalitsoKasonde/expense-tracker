@@ -3580,6 +3580,27 @@ a.card:hover {
 .planEmpty > p { max-width: 46ch; margin-bottom: 10px; color: var(--text-muted); font-size: 14px; }
 
 .planNotice { display: grid; gap: 10px; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--surface-muted); }
+.planNotice.is-warning { background: var(--negative-soft); }
+
+/* --- Forecast --- */
+.forecastLook { min-height: 20px; color: var(--text-muted); font-size: 12px; }
+.forecastLook > strong { color: var(--text-strong); }
+.forecastChart { position: relative; height: 190px; margin: 10px 6px 26px 42px; }
+.forecastChart > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.forecastChart > svg > path { fill: none; stroke: var(--primary); stroke-width: 2px; stroke-linejoin: round; }
+.forecastGrid { position: absolute; right: 0; left: 0; height: 1px; background: var(--border); }
+.forecastGrid.is-zero { background: var(--text-muted); }
+.forecastGrid > span,
+.forecastMonth { position: absolute; color: var(--text-muted); font-size: 11px; line-height: 1; white-space: nowrap; }
+.forecastGrid > span { right: calc(100% + 8px); transform: translateY(-50%); }
+.forecastMonth { top: calc(100% + 12px); transform: translateX(-50%); }
+.forecastMonth.is-first { transform: none; }
+.forecastCross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-strong); }
+.forecastDot { position: absolute; width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 50%; background: var(--primary); transform: translate(-50%, -50%); }
+.forecastDot.is-short { background: var(--negative); }
+.forecastDot.is-look { background: var(--text-strong); }
+/* Sideways is for the chart; up and down still scrolls the page. */
+.forecastTouch { position: absolute; inset: -10px 0 -26px; touch-action: pan-y; }
 
 /* --- Readings of the day --- */
 .appShell .dailyReadings { display: grid; gap: 8px; }
