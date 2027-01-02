@@ -18,6 +18,7 @@ import (
 	"github.com/dalitsokasonde/expense-tracker/api/internal/auth"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/config"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/mail"
+	"github.com/dalitsokasonde/expense-tracker/api/internal/news"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/plans"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/push"
 	"github.com/dalitsokasonde/expense-tracker/api/internal/store"
@@ -61,6 +62,8 @@ type Server struct {
 	backingUp sync.Mutex
 
 	push    *store.PushStore
+	reading *store.ReadingStore
+	news    *news.Reader
 	pushing sync.Mutex
 	pusher  push.Sender
 }
@@ -100,6 +103,8 @@ func NewServer(cfg config.Config, db *pgxpool.Pool) *Server {
 		feedback:         store.NewFeedbackStore(db),
 		planning:         store.NewPlanningStore(db),
 		push:             store.NewPushStore(db),
+		reading:          store.NewReadingStore(db),
+		news:             news.NewReader(news.NewClient(), time.Now),
 		now:              time.Now,
 		authTokens:       store.NewAuthTokenStore(db),
 		loginPins:        store.NewLoginPINStore(db),
@@ -203,6 +208,7 @@ func (s *Server) registerRoutes(router chi.Router) {
 
 		s.registerPlanningRoutes(protected)
 		s.registerPushRoutes(protected)
+		s.registerNewsRoutes(protected)
 
 		// Accounts
 		protected.Get("/v1/accounts", s.listAccounts)

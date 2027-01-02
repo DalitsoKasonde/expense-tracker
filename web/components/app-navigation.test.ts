@@ -11,7 +11,7 @@ describe("the menu", () => {
   });
 
   it("lists the pages of the day beside Today where there is room", () => {
-    expect(sidebarNavigation.map((item) => item.label)).toEqual(["Today", "Week", "Calendar", "Goals", "Habits", "Projects", "Tasks", "Notes", "Money"]);
+    expect(sidebarNavigation.map((item) => item.label)).toEqual(["Today", "Week", "Calendar", "Goals", "Habits", "Ask AI", "News", "Projects", "Tasks", "Notes", "Money"]);
   });
 
   it("only leads to pages that exist", () => {
