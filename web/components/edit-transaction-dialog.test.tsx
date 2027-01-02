@@ -4,6 +4,7 @@ import { EditTransactionDialog } from "./edit-transaction-dialog";
 
 const mocks = vi.hoisted(() => ({ apiCall: vi.fn() }));
 
+vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { accessToken: "token" }, status: "authenticated" }) }));
 vi.mock("@/lib/client-api", () => ({ useApiCall: () => mocks.apiCall }));
 
 describe("EditTransactionDialog", () => {
@@ -86,7 +87,7 @@ describe("EditTransactionDialog", () => {
     render(<EditTransactionDialog transaction={withFee} accounts={[]} categories={[]} onClose={onClose} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(mocks.apiCall).not.toHaveBeenCalled();
+    expect(mocks.apiCall).not.toHaveBeenCalledWith(expect.anything(), { method: "DELETE" });
     expect(screen.getByText(/Shoprite.*transaction fee will be removed too/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));

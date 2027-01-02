@@ -4,6 +4,8 @@ import { useCallback, useState } from "react";
 import type { SavedEntry } from "@/components/add-entry-dialog";
 import { useApiCall } from "@/lib/client-api";
 import { budgetLeft, type Budget } from "@/lib/budgets";
+import type { Project } from "@/lib/planning";
+import { projectMessage } from "@/lib/project-money";
 import { budgetMessage, categoryMonthTotal, savedMessage, type CategorySpendingNode } from "@/lib/saved-feedback";
 
 /** The words shown after an entry is saved, for whichever button opened the form. */
@@ -16,7 +18,17 @@ export function useSavedMessage() {
     // Shown at once; the category total follows if it can be had. A slow or
     // failed lookup must never hold back or replace the confirmation itself.
     setMessage(savedMessage(entry, null));
-    if (entry.entryKind !== "expense_living" || !entry.categoryId) return;
+    if (entry.entryKind !== "expense_living") return;
+    if (entry.projectId) {
+      try {
+        // The project was chosen on purpose, so it is the one worth hearing about.
+        const words = projectMessage(entry, await apiCall<Project>(`/v1/projects/${entry.projectId}?after=entry`, { keepCopy: false }));
+        if (words) return setMessage(words);
+      } catch {
+        // Its category may still have something to say.
+      }
+    }
+    if (!entry.categoryId) return;
     try {
       // Named apart from the page's own request: offline, a copy kept from
       // before this entry would say there is more left than there is.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ProjectField } from "@/components/add-entry/project-field";
 import { useApiCall } from "@/lib/client-api";
 import { Button, ConfirmationDialog, FormDialog, type TransactionRowData } from "@/components/ui";
 import { ApiRequestError } from "@/lib/api-error";
@@ -15,6 +16,7 @@ export type EditableTransaction = TransactionRowData & {
   businessId?: string | null;
   source?: string;
   assetId?: string | null;
+  projectId?: string | null;
   loanId?: string | null;
   originEventType?: string | null;
 };
@@ -42,6 +44,8 @@ export type TransactionChanges = {
   categoryId?: string;
   incomeSourceId?: string;
   businessId?: string;
+  /** Empty to take it out of the one it was in. Left out when that did not change. */
+  projectId?: string;
   note?: string;
 };
 
@@ -76,7 +80,7 @@ export function EditTransactionDialog({ transaction, accounts, categories, onClo
   const [error, setError] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const [form, setForm] = useState({ transactionDate: "", amount: "", accountId: "", destinationAccountId: "", categoryId: "", note: "" });
+  const [form, setForm] = useState({ transactionDate: "", amount: "", accountId: "", destinationAccountId: "", categoryId: "", projectId: "", note: "" });
 
   useEffect(() => {
     if (!transaction) return;
@@ -86,6 +90,7 @@ export function EditTransactionDialog({ transaction, accounts, categories, onClo
       accountId: transaction.accountId ?? "",
       destinationAccountId: transaction.destinationAccountId ?? "",
       categoryId: transaction.categoryId ?? "",
+      projectId: transaction.projectId ?? "",
       note: transaction.note ?? "",
     });
     setError("");
@@ -111,6 +116,9 @@ export function EditTransactionDialog({ transaction, accounts, categories, onClo
   const matchingCategories = categories.filter((category) => category.categoryGroup === categoryGroup);
   const showCategory = transaction?.entryKind === "expense_living" || transaction?.entryKind === "income_earned";
 
+  // A fee is in the project of the payment it was charged on.
+  const showProject = transaction?.entryKind === "expense_living" && transaction.originEventType !== "transaction_fee";
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!transaction) return;
@@ -130,6 +138,7 @@ export function EditTransactionDialog({ transaction, accounts, categories, onClo
       categoryId: showCategory ? form.categoryId || undefined : undefined,
       incomeSourceId: transaction.incomeSourceId || undefined,
       businessId: transaction.businessId || undefined,
+      projectId: showProject && form.projectId !== (transaction.projectId ?? "") ? form.projectId : undefined,
       note: form.note.trim() || undefined,
     };
     try {
@@ -225,6 +234,7 @@ export function EditTransactionDialog({ transaction, accounts, categories, onClo
               </select>
             </div>
           ) : null}
+          {showProject ? <ProjectField value={form.projectId} onChange={(projectId) => setForm((current) => ({ ...current, projectId }))} /> : null}
           <div className="field">
             <label htmlFor="edit-transaction-note">Note</label>
             <textarea id="edit-transaction-note" value={form.note} onChange={(event) => setForm((current) => ({ ...current, note: event.target.value }))} />

@@ -99,7 +99,7 @@ func (s *TransactionStore) listActivity(ctx context.Context, userID string, filt
 	rows, err := s.db.Query(ctx, `
 		select t.id, t.user_id, t.transaction_date::text, t.entry_kind, t.amount::bigint, t.currency, t.account_id, t.destination_account_id, t.category_id,
 		       income_source_id, business_id, asset_id, loan_id, quantity, unit_price::bigint, fees::bigint, note, source, import_id,
-		       origin_event_id::text, origin_event_type, deleted_at::text, t.created_at::text, t.updated_at::text, c.name
+		       origin_event_id::text, origin_event_type, deleted_at::text, t.created_at::text, t.updated_at::text, c.name, t.project_id::text
 	`+activityFrom+where+fmt.Sprintf(`
 		order by t.transaction_date desc, t.created_at desc, t.id
 		limit $%d offset $%d
@@ -117,7 +117,7 @@ func (s *TransactionStore) listActivity(ctx context.Context, userID string, filt
 			&t.ID, &t.UserID, &t.TransactionDate, &t.EntryKind, &t.Amount, &t.Currency,
 			&accountID, &t.DestinationAccountID, &t.CategoryID, &t.IncomeSourceID, &t.BusinessID, &t.AssetID, &t.LoanID,
 			&t.Quantity, &t.UnitPrice, &t.Fees, &t.Note, &t.Source, &t.ImportID,
-			&t.OriginEventID, &t.OriginEventType, &t.DeletedAt, &t.CreatedAt, &t.UpdatedAt, &t.CategoryName,
+			&t.OriginEventID, &t.OriginEventType, &t.DeletedAt, &t.CreatedAt, &t.UpdatedAt, &t.CategoryName, &t.ProjectID,
 		); err != nil {
 			return nil, err
 		}

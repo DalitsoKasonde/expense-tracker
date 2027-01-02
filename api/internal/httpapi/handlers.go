@@ -557,6 +557,8 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		// so that entries without one are still recognised as above.
 		BillID      string `json:"billId,omitempty"`
 		BillDueDate string `json:"billDueDate,omitempty"`
+		// What the spending was for. Left out when empty, for the same reason.
+		ProjectID string `json:"projectId,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -757,6 +759,10 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 		OriginEventID:        req.OriginEventID,
 		OriginEventType:      req.OriginEventType,
 	}
+	// Older copies of the form cannot send one; any other kind has no use for it.
+	if req.ProjectID != "" && entryKind == "expense_living" {
+		transaction.ProjectID = &req.ProjectID
+	}
 
 	var result store.Transaction
 	if entryKind == "investment_buy" {
@@ -892,12 +898,18 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, result)
 }
 
+const missingProject = "that project no longer exists; choose another, or none"
+
 const invalidEntryReference = "something this entry uses is no longer available; check its account, category and date"
 
 // writeCreateEntryError separates an entry that can never be saved as it stands
 // from a server that is having a bad moment: the offline queue shows the first
 // to the person and keeps retrying the second.
 func writeCreateEntryError(w http.ResponseWriter, r *http.Request, operation, publicMessage string, err error) {
+	if store.IsMissingProject(err) {
+		http.Error(w, missingProject, http.StatusBadRequest)
+		return
+	}
 	if store.IsInvalidReference(err) {
 		http.Error(w, invalidEntryReference, http.StatusBadRequest)
 		return
@@ -1025,6 +1037,8 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		IncomeSourceID       *string `json:"incomeSourceId"`
 		BusinessID           *string `json:"businessId"`
 		Note                 *string `json:"note"`
+		// Not sent by older copies of the form, which must not clear it.
+		ProjectID *string `json:"projectId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -1142,6 +1156,13 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 		IncomeSourceID:       req.IncomeSourceID,
 		BusinessID:           req.BusinessID,
 		Note:                 req.Note,
+		ProjectID:            existing.ProjectID,
+	}
+	if req.ProjectID != nil && entryKind == "expense_living" {
+		tx.ProjectID = req.ProjectID
+		if *req.ProjectID == "" {
+			tx.ProjectID = nil
+		}
 	}
 
 	dbTx, err := s.db.Begin(r.Context())
@@ -1164,6 +1185,13 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := s.transactions.UpdateWithTx(r.Context(), dbTx, id, claims.UserID, tx)
+	if store.IsMissingProject(err) {
+		http.Error(w, missingProject, http.StatusBadRequest)
+		return
+	}
+	if err == nil && req.ProjectID != nil {
+		err = store.MatchFeeProject(r.Context(), dbTx, claims.UserID, id)
+	}
 	if err != nil {
 		writeSettingsError(w, err, "failed to update transaction")
 		return

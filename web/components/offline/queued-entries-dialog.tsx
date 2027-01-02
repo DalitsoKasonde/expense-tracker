@@ -38,6 +38,7 @@ function asEditable(item: PendingTransaction): EditableTransaction {
     destinationAccountId: payload.destinationAccountId,
     categoryId: payload.categoryId,
     businessId: typeof payload.businessId === "string" ? payload.businessId : undefined,
+    projectId: typeof payload.projectId === "string" ? payload.projectId : undefined,
     source: payload.historicalBackfill ? "historical_backfill" : "manual",
   };
 }
@@ -81,7 +82,9 @@ export function QueuedEntriesDialog({ open, userId, rejected, unowned, onChanged
 
   async function saveChanges(changes: TransactionChanges) {
     if (!editing) return;
-    await retryPendingEntry(editing.item, { ...editing.item.payload, ...changes });
+    const { payload } = editing.item;
+    // Only sent when it was changed, and "not sent" must not read as "none".
+    await retryPendingEntry(editing.item, { ...payload, ...changes, projectId: changes.projectId ?? payload.projectId });
     onChanged();
   }
 

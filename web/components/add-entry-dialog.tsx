@@ -27,6 +27,7 @@ import type { MarketStockDirectory } from "@/lib/market-data";
 import { useUserCurrency } from "@/lib/use-user-currency";
 import { DateShortcuts } from "@/components/add-entry/date-shortcuts";
 import { EntryTypePicker } from "@/components/add-entry/entry-type-picker";
+import { ProjectField } from "@/components/add-entry/project-field";
 import { RecentCategoryChips } from "@/components/add-entry/recent-category-chips";
 import {
   categoryGroupForEntryKind,
@@ -94,6 +95,7 @@ export type SavedEntry = {
   transactionDate: string;
   categoryId?: string;
   categoryName?: string;
+  projectId?: string;
 };
 
 /**
@@ -117,6 +119,7 @@ type AddEntryDialogProps = {
   initialReceivableAccountId?: string;
   initialCounterpartyName?: string;
   initialDestinationAccountId?: string;
+  initialProjectId?: string;
   /** Records this bill as paid, for as long as the entry is still spending. */
   bill?: BillToPay;
   /** Set when this is one tab of "Add": the tabs, shown in place of the introduction. */
@@ -127,7 +130,7 @@ type AddEntryDialogProps = {
   onTyped?: (typed: boolean) => void;
 };
 
-export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, bill, tabs, aside = false, onTyped }: AddEntryDialogProps) {
+export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, initialProjectId = "", bill, tabs, aside = false, onTyped }: AddEntryDialogProps) {
   const { data: session } = useSession();
   const apiCall = useApiCall();
   const { currency: userCurrency } = useUserCurrency();
@@ -170,6 +173,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     counterpartyName: "",
     categoryId: "",
     businessId: "",
+    projectId: "",
     loanId: "",
     assetId: "",
     quantity: "",
@@ -261,6 +265,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
           counterpartyName: initialCounterpartyName ?? "",
           categoryId: "",
           businessId: "",
+          projectId: initialProjectId,
           loanId: "",
           assetId: "",
           quantity: "",
@@ -300,7 +305,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     return () => {
       ignore = true;
     };
-  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, bill]);
+  }, [open, session?.accessToken, apiCall, userCurrency, initialEntryKind, initialReceivableAccountId, initialCounterpartyName, initialDestinationAccountId, initialProjectId, bill]);
 
   useEffect(() => {
     setFormData((current) =>
@@ -411,6 +416,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
     formData.entryKind === "expense_living" || formData.entryKind === "income_earned";
   const showBusiness =
     formData.entryKind === "expense_living" || formData.entryKind === "income_earned";
+  const projectId = formData.entryKind === "expense_living" ? formData.projectId || undefined : undefined;
   const isDebtWorkflow =
     formData.entryKind === "income_borrowed" ||
     formData.entryKind === "debt_principal_payment";
@@ -787,6 +793,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
               formData.entryKind === "saving_transfer" ? formData.destinationAccountId || undefined : undefined,
             categoryId: showCategories ? formData.categoryId || undefined : undefined,
             businessId: showBusiness ? formData.businessId || undefined : undefined,
+            projectId,
             assetId: formData.entryKind === "investment_buy" ? investmentAssetId || undefined : undefined,
             quantity: formData.entryKind === "investment_buy" ? quantity : undefined,
             unitPrice:
@@ -824,6 +831,7 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
         transactionDate: formData.transactionDate,
         categoryId: showCategories ? formData.categoryId || undefined : undefined,
         categoryName: showCategories ? filteredCategories.find((category) => category.id === formData.categoryId)?.name : undefined,
+        projectId,
       };
       onSaved?.(saved);
       if (addAnother) {
@@ -1577,6 +1585,8 @@ export function AddEntryDialog({ open, onClose, onSaved, onFinished, initialEntr
                   </span>
                 </div>
               </div>
+
+              {formData.entryKind === "expense_living" ? <ProjectField value={formData.projectId} onChange={(next) => setFormData((current) => ({ ...current, projectId: next }))} /> : null}
 
               <div className="field">
                 <label htmlFor="note">Note</label>

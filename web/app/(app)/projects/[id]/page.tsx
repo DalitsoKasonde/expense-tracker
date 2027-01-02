@@ -8,11 +8,13 @@ import { AddIcon } from "@/components/nav-icons";
 import { MoveMenu } from "@/components/planning/move-menu";
 import { PlanAlert, PlanPage, PlanSection, PlanSkeleton } from "@/components/planning/plan-page";
 import { ProjectDialog } from "@/components/planning/project-dialog";
+import { ProjectMoney } from "@/components/planning/project-money";
 import { Chips, Segmented } from "@/components/planning/segmented";
 import { DueText, TaskRow } from "@/components/planning/task-row";
 import { QuickAddButton } from "@/components/quick-add/quick-add";
 import { AsyncErrorState, Button, buttonClass, ConfirmationDialog, EmptyState } from "@/components/ui";
 import { isApiNotFound } from "@/lib/api-error";
+import { useEntriesChanged } from "@/lib/entries-bus";
 import {
   AREA_LABELS, neighbours, noteName, planningDate, shortDate, STATUS_LABELS, STATUSES,
   type NoteSummary, type Project, type Task, type TaskStatus,
@@ -25,6 +27,7 @@ export default function ProjectPage() {
   const id = useParams<{ id: string }>()?.id ?? "";
   const router = useRouter();
   const { data: project, error, loading, reload } = usePlan<Project>(`/v1/projects/${id}`);
+  useEntriesChanged(reload);
   const tasks = usePlan<{ tasks: Task[]; hasMore: boolean }>(`/v1/tasks?projectId=${id}&limit=500`);
   const notes = usePlan<{ notes: NoteSummary[] }>(`/v1/notes?projectId=${id}&limit=50`);
   const { change, error: changeError } = usePlanChange();
@@ -72,6 +75,7 @@ export default function ProjectPage() {
       }
     >
       {project.description ? <p className="max-w-2xl whitespace-pre-wrap break-words text-sm text-on-surface-soft">{project.description}</p> : null}
+      <ProjectMoney project={project} today={today} onBudget={() => setEditing(true)} />
       <Chips<View> label="Show tasks as" options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} value={view} onChange={setView} />
       <PlanAlert message={changeError} />
       {tasks.loading ? <PlanSkeleton /> : null}
@@ -132,7 +136,7 @@ export default function ProjectPage() {
       <ConfirmationDialog
         open={deleting}
         title={`Delete ${project.name}?`}
-        description="Its tasks and notes are kept, without a project."
+        description="Its tasks, notes and spending are kept, without a project."
         confirmLabel="Delete project"
         destructive
         pending={removal.saving}
