@@ -102,7 +102,7 @@ export function usePlanningDay(date: string | undefined, reload: () => Promise<v
   return day;
 }
 
-export type PlanRequest = { method: "POST" | "PATCH" | "DELETE"; body?: Record<string, string | number | boolean | null | Record<string, string | number | boolean>[]>; key?: string; /** Leaves the lists alone, for a caller about to open another page. */ quiet?: boolean };
+export type PlanRequest = { method: "POST" | "PATCH" | "DELETE"; body?: Record<string, string | number | boolean | null | string[] | Record<string, string | number | boolean>[]>; key?: string; /** Leaves the lists alone, for a caller about to open another page. */ quiet?: boolean };
 
 /** Saves a change, refreshes every list that could show it, and says so if it failed. */
 export function usePlanChange() {

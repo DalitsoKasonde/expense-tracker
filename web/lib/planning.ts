@@ -17,6 +17,10 @@ export type Project = {
   nextTask: string | null;
   openTaskCount: number;
   doneTaskCount: number;
+  budgetMinor?: number | null;
+  budgetCurrency?: string | null;
+  /** By currency. Like the two above, missing from a copy kept since before projects had money. */
+  spent?: Array<{ currency: string; spentMinor: number }>;
 };
 
 export type Task = {

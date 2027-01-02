@@ -9,7 +9,9 @@ import { PlanPage, PlanSection, PlanSkeleton, Progress } from "@/components/plan
 import { ProjectDialog } from "@/components/planning/project-dialog";
 import { AREA_FILTERS, Chips, type AreaFilter } from "@/components/planning/segmented";
 import { AsyncErrorState, Badge, Button } from "@/components/ui";
+import { useEntriesChanged } from "@/lib/entries-bus";
 import { AREA_LABELS, type Project, type ProjectStatus } from "@/lib/planning";
+import { budgetStands } from "@/lib/project-money";
 import { usePlan } from "@/lib/use-planning";
 
 const SECTIONS: Array<{ name: string; statuses: ProjectStatus[] }> = [
@@ -21,6 +23,7 @@ const SECTIONS: Array<{ name: string; statuses: ProjectStatus[] }> = [
 export default function ProjectsPage() {
   const router = useRouter();
   const { data, error, loading, reload } = usePlan<{ projects: Project[] }>("/v1/projects");
+  useEntriesChanged(reload);
   const [area, setArea] = useState<AreaFilter>("all");
   const [creating, setCreating] = useState(false);
   const all = data?.projects ?? [];
@@ -62,6 +65,7 @@ export default function ProjectsPage() {
 function ProjectRow({ project }: { project: Project }) {
   const total = project.openTaskCount + project.doneTaskCount;
   const progress = total ? `${project.doneTaskCount} of ${total} done` : "No tasks yet";
+  const budget = budgetStands(project);
   return (
     <li>
       <Link href={`/projects/${project.id}` as Route} className="projectRow">
@@ -74,7 +78,10 @@ function ProjectRow({ project }: { project: Project }) {
         </span>
         <span className="grid gap-1">
           <Progress label={`${project.name}: ${progress}`} done={project.doneTaskCount} total={total} />
-          <span className="text-xs text-on-surface-soft">{progress}</span>
+          <span className="flex flex-wrap justify-between gap-x-4 text-xs text-on-surface-soft">
+            <span>{progress}</span>
+            {budget ? <span className="tabular-nums">{budget}</span> : null}
+          </span>
         </span>
       </Link>
     </li>

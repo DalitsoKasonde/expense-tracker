@@ -87,6 +87,7 @@ export function QuickAddButton({ children, className, label, initialTab = "expen
         onFinished={() => finish("expense")}
         onTyped={onEntryTyped}
         initialEntryKind="expense_living"
+        initialProjectId={projectId}
         tabs={tabs}
       />
       <DialogBase open={tab === "task" || tab === "note"} title="Add" onClose={close(["task", "note"])}>

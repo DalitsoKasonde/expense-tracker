@@ -32,11 +32,16 @@ type Project struct {
 	Status      string  `json:"status"`
 	DueDate     *string `json:"dueDate"`
 	// The open task due soonest, or the first on its board when none has a date.
-	NextTask      *string   `json:"nextTask"`
-	OpenTaskCount int       `json:"openTaskCount"`
-	DoneTaskCount int       `json:"doneTaskCount"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	NextTask      *string `json:"nextTask"`
+	OpenTaskCount int     `json:"openTaskCount"`
+	DoneTaskCount int     `json:"doneTaskCount"`
+	// What the whole project may cost, if that was decided.
+	BudgetMinor    *int64  `json:"budgetMinor"`
+	BudgetCurrency *string `json:"budgetCurrency"`
+	// By currency, and never added up: there is no rate to do it at.
+	Spent     []CurrencySpent `json:"spent"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
 type Task struct {
@@ -127,6 +132,9 @@ type ProjectInput struct {
 	Description *string   `json:"description,omitempty"`
 	Status      *string   `json:"status,omitempty"`
 	DueDate     Clearable `json:"dueDate,omitzero"`
+	// Zero for no budget.
+	BudgetMinor    *int64  `json:"budgetMinor,omitempty"`
+	BudgetCurrency *string `json:"budgetCurrency,omitempty"`
 }
 
 type TaskInput struct {
@@ -252,6 +260,7 @@ func (input *ProjectInput) check() error {
 		checkChoice("area", input.Area, "personal", "work"),
 		checkChoice("status", input.Status, "active", "on_hold", "done", "archived"),
 		checkDate("dueDate", input.DueDate),
+		input.checkBudget(),
 	)
 }
 
@@ -287,7 +296,7 @@ func planningError(err error) error {
 		return err
 	}
 	switch {
-	case pgErr.ConstraintName == "tasks_project_fkey" || pgErr.ConstraintName == "notes_project_fkey":
+	case pgErr.ConstraintName == "tasks_project_fkey" || pgErr.ConstraintName == "notes_project_fkey" || pgErr.ConstraintName == "transactions_project_fkey":
 		return invalid("that project no longer exists")
 	// Deleted on another device in the same moment.
 	case pgErr.ConstraintName == "photos_goal_fkey" || pgErr.ConstraintName == "habit_days_habit_fkey" || pgErr.ConstraintName == "task_slips_task_fkey":
@@ -344,6 +353,11 @@ const projectSelect = `
 	        order by t.due_date nulls last, t.status, t.position, t.created_at, t.id limit 1),
 	       (select count(*) from tasks t where t.project_id = p.id and t.status <> 'done')::int,
 	       (select count(*) from tasks t where t.project_id = p.id and t.status = 'done')::int,
+	       p.budget_minor, p.budget_currency,
+	       coalesce((select jsonb_agg(jsonb_build_object('currency', spent.currency, 'spentMinor', spent.minor) order by spent.currency) from (
+	         select t.currency, sum(t.amount)::bigint as minor from transactions t
+	         where t.project_id = p.id and t.deleted_at is null group by t.currency
+	       ) spent), '[]'),
 	       p.created_at, p.updated_at
 	from projects p
 `
@@ -368,10 +382,11 @@ func (s *PlanningStore) CreateProject(ctx context.Context, tx pgx.Tx, userID str
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `
-		insert into projects (user_id, name, area, description, status, due_date)
-		values ($1, $2, coalesce($3, 'personal'), coalesce($4, ''), coalesce($5, 'active'), nullif($6::text, '')::date)
+		insert into projects (user_id, name, area, description, status, due_date, budget_minor, budget_currency)
+		values ($1, $2, coalesce($3, 'personal'), coalesce($4, ''), coalesce($5, 'active'), nullif($6::text, '')::date,
+		        nullif($7::bigint, 0), case when $7 > 0 then $8::text end)
 		returning id::text
-	`, userID, input.Name, input.Area, input.Description, input.Status, input.DueDate.value).Scan(&id); err != nil {
+	`, userID, input.Name, input.Area, input.Description, input.Status, input.DueDate.value, input.BudgetMinor, input.BudgetCurrency).Scan(&id); err != nil {
 		return "", planningError(err)
 	}
 	return id, nil
@@ -386,9 +401,11 @@ func (s *PlanningStore) UpdateProject(ctx context.Context, userID, id string, in
 		set name = coalesce($3, name), area = coalesce($4, area), description = coalesce($5, description),
 		    status = coalesce($6, status),
 		    due_date = case when $7::text is null then due_date else nullif($7, '')::date end,
+		    budget_minor = case when $8::bigint is null then budget_minor else nullif($8, 0) end,
+		    budget_currency = case when $8 is null then budget_currency when $8 > 0 then $9::text end,
 		    updated_at = now()
 		where user_id = $1 and id = $2
-	`, userID, id, input.Name, input.Area, input.Description, input.Status, input.DueDate.value)
+	`, userID, id, input.Name, input.Area, input.Description, input.Status, input.DueDate.value, input.BudgetMinor, input.BudgetCurrency)
 	if err != nil {
 		return Project{}, planningError(err)
 	}

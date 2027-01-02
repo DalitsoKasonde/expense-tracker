@@ -11,31 +11,33 @@ import (
 )
 
 type Transaction struct {
-	ID                   string   `json:"id"`
-	UserID               string   `json:"userId"`
-	TransactionDate      string   `json:"transactionDate"`
-	EntryKind            string   `json:"entryKind"` // income, expense, transfers, lending, investments, and debt movements
-	Amount               int64    `json:"amount"`    // in cents
-	Currency             string   `json:"currency"`
-	AccountID            string   `json:"accountId,omitempty"`
-	DestinationAccountID *string  `json:"destinationAccountId"`
-	CategoryID           *string  `json:"categoryId"`
-	CategoryName         *string  `json:"categoryName,omitempty"`
-	IncomeSourceID       *string  `json:"incomeSourceId"`
-	BusinessID           *string  `json:"businessId"`
-	AssetID              *string  `json:"assetId"`
-	LoanID               *string  `json:"loanId"`
-	Quantity             *float64 `json:"quantity"`
-	UnitPrice            *int64   `json:"unitPrice"`
-	Fees                 *int64   `json:"fees"`
-	Note                 *string  `json:"note"`
-	Source               string   `json:"source"` // manual, import, adjustment
-	ImportID             *string  `json:"importId"`
-	OriginEventID        *string  `json:"originEventId"`
-	OriginEventType      *string  `json:"originEventType"`
-	DeletedAt            *string  `json:"deletedAt"`
-	CreatedAt            string   `json:"createdAt"`
-	UpdatedAt            string   `json:"updatedAt"`
+	ID                   string  `json:"id"`
+	UserID               string  `json:"userId"`
+	TransactionDate      string  `json:"transactionDate"`
+	EntryKind            string  `json:"entryKind"` // income, expense, transfers, lending, investments, and debt movements
+	Amount               int64   `json:"amount"`    // in cents
+	Currency             string  `json:"currency"`
+	AccountID            string  `json:"accountId,omitempty"`
+	DestinationAccountID *string `json:"destinationAccountId"`
+	CategoryID           *string `json:"categoryId"`
+	CategoryName         *string `json:"categoryName,omitempty"`
+	IncomeSourceID       *string `json:"incomeSourceId"`
+	BusinessID           *string `json:"businessId"`
+	AssetID              *string `json:"assetId"`
+	// What spending was for. Its fee is in the same one.
+	ProjectID       *string  `json:"projectId"`
+	LoanID          *string  `json:"loanId"`
+	Quantity        *float64 `json:"quantity"`
+	UnitPrice       *int64   `json:"unitPrice"`
+	Fees            *int64   `json:"fees"`
+	Note            *string  `json:"note"`
+	Source          string   `json:"source"` // manual, import, adjustment
+	ImportID        *string  `json:"importId"`
+	OriginEventID   *string  `json:"originEventId"`
+	OriginEventType *string  `json:"originEventType"`
+	DeletedAt       *string  `json:"deletedAt"`
+	CreatedAt       string   `json:"createdAt"`
+	UpdatedAt       string   `json:"updatedAt"`
 }
 
 type TransactionStore struct {
@@ -56,7 +58,7 @@ func (s *TransactionStore) GetByID(ctx context.Context, id, userID string) (Tran
 	err := s.db.QueryRow(ctx, `
 		select t.id, t.user_id, t.transaction_date::text, t.entry_kind, t.amount::bigint, t.currency, t.account_id, t.destination_account_id, t.category_id,
 		       t.income_source_id, t.business_id, t.asset_id, t.loan_id, t.quantity, t.unit_price::bigint, t.fees::bigint, t.note, t.source, t.import_id,
-		       t.origin_event_id::text, t.origin_event_type, t.deleted_at::text, t.created_at::text, t.updated_at::text, c.name
+		       t.origin_event_id::text, t.origin_event_type, t.deleted_at::text, t.created_at::text, t.updated_at::text, c.name, t.project_id::text
 		from transactions t
 		left join categories c on c.id = t.category_id and c.user_id = t.user_id
 		where t.id = $1 and t.user_id = $2 and t.deleted_at is null
@@ -64,7 +66,7 @@ func (s *TransactionStore) GetByID(ctx context.Context, id, userID string) (Tran
 		&result.ID, &result.UserID, &result.TransactionDate, &result.EntryKind, &result.Amount, &result.Currency,
 		&accountID, &result.DestinationAccountID, &result.CategoryID, &result.IncomeSourceID, &result.BusinessID, &result.AssetID, &result.LoanID,
 		&result.Quantity, &result.UnitPrice, &result.Fees, &result.Note, &result.Source, &result.ImportID,
-		&result.OriginEventID, &result.OriginEventType, &result.DeletedAt, &result.CreatedAt, &result.UpdatedAt, &result.CategoryName,
+		&result.OriginEventID, &result.OriginEventType, &result.DeletedAt, &result.CreatedAt, &result.UpdatedAt, &result.CategoryName, &result.ProjectID,
 	)
 	if accountID != nil {
 		result.AccountID = *accountID
@@ -106,6 +108,7 @@ func (s *TransactionStore) CreateMovementFeeWithTx(ctx context.Context, dbTx pgx
 		Source:          movement.Source,
 		OriginEventID:   movement.OriginEventID,
 		OriginEventType: &feeOriginType,
+		ProjectID:       movement.ProjectID,
 	})
 }
 
@@ -130,19 +133,19 @@ func createTransaction(ctx context.Context, db transactionRowQuerier, tx Transac
 		insert into transactions (
 			user_id, transaction_date, entry_kind, amount, currency, account_id, destination_account_id, category_id,
 			income_source_id, business_id, asset_id, loan_id, quantity, unit_price, fees, note, source, import_id,
-			origin_event_id, origin_event_type
-		) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+			origin_event_id, origin_event_type, project_id
+		) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 		returning id, user_id, transaction_date::text, entry_kind, amount::bigint, currency, account_id, destination_account_id, category_id,
 		          income_source_id, business_id, asset_id, loan_id, quantity, unit_price::bigint, fees::bigint, note, source, import_id,
-		          origin_event_id::text, origin_event_type, deleted_at::text, created_at::text, updated_at::text
+		          origin_event_id::text, origin_event_type, deleted_at::text, created_at::text, updated_at::text, project_id::text
 		`, tx.UserID, tx.TransactionDate, tx.EntryKind, tx.Amount, tx.Currency, nullableAccountID(tx.AccountID), tx.DestinationAccountID, tx.CategoryID,
 		tx.IncomeSourceID, tx.BusinessID, tx.AssetID, tx.LoanID, tx.Quantity, tx.UnitPrice, fees, note, tx.Source, tx.ImportID,
-		tx.OriginEventID, tx.OriginEventType,
+		tx.OriginEventID, tx.OriginEventType, tx.ProjectID,
 	).Scan(
 		&result.ID, &result.UserID, &result.TransactionDate, &result.EntryKind, &result.Amount, &result.Currency,
 		&accountID, &result.DestinationAccountID, &result.CategoryID, &result.IncomeSourceID, &result.BusinessID, &result.AssetID, &result.LoanID,
 		&result.Quantity, &result.UnitPrice, &result.Fees, &result.Note, &result.Source, &result.ImportID,
-		&result.OriginEventID, &result.OriginEventType, &result.DeletedAt, &result.CreatedAt, &result.UpdatedAt,
+		&result.OriginEventID, &result.OriginEventType, &result.DeletedAt, &result.CreatedAt, &result.UpdatedAt, &result.ProjectID,
 	)
 	if accountID != nil {
 		result.AccountID = *accountID
@@ -176,17 +179,17 @@ func updateTransaction(ctx context.Context, db transactionRowQuerier, id, userID
 	err := db.QueryRow(ctx, `
 		update transactions
 		set transaction_date = $1, entry_kind = $2, amount = $3, account_id = $4, destination_account_id = $5, category_id = $6,
-		    income_source_id = $7, business_id = $8, note = $9, updated_at = now()
+		    income_source_id = $7, business_id = $8, note = $9, project_id = $12, updated_at = now()
 		where id = $10 and user_id = $11 and deleted_at is null
 		returning id, user_id, transaction_date::text, entry_kind, amount::bigint, currency, account_id, destination_account_id, category_id,
 		          income_source_id, business_id, asset_id, loan_id, quantity, unit_price::bigint, fees::bigint, note, source, import_id,
-		          origin_event_id::text, origin_event_type, deleted_at::text, created_at::text, updated_at::text
-		`, tx.TransactionDate, tx.EntryKind, tx.Amount, nullableAccountID(tx.AccountID), tx.DestinationAccountID, tx.CategoryID, tx.IncomeSourceID, tx.BusinessID, note, id, userID,
+		          origin_event_id::text, origin_event_type, deleted_at::text, created_at::text, updated_at::text, project_id::text
+		`, tx.TransactionDate, tx.EntryKind, tx.Amount, nullableAccountID(tx.AccountID), tx.DestinationAccountID, tx.CategoryID, tx.IncomeSourceID, tx.BusinessID, note, id, userID, tx.ProjectID,
 	).Scan(
 		&result.ID, &result.UserID, &result.TransactionDate, &result.EntryKind, &result.Amount, &result.Currency,
 		&accountID, &result.DestinationAccountID, &result.CategoryID, &result.IncomeSourceID, &result.BusinessID, &result.AssetID, &result.LoanID,
 		&result.Quantity, &result.UnitPrice, &result.Fees, &result.Note, &result.Source, &result.ImportID,
-		&result.OriginEventID, &result.OriginEventType, &result.DeletedAt, &result.CreatedAt, &result.UpdatedAt,
+		&result.OriginEventID, &result.OriginEventType, &result.DeletedAt, &result.CreatedAt, &result.UpdatedAt, &result.ProjectID,
 	)
 	if accountID != nil {
 		result.AccountID = *accountID

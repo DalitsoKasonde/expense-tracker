@@ -233,11 +233,50 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		projects, err := plan.Projects(r.Context(), userID, status)
 		return map[string]any{"projects": projects}, err
 	}))
-	router.Post("/v1/projects", createPlanned(s, plan.CreateProject, plan.Project))
+	router.Post("/v1/projects", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.ProjectInput) (string, error) {
+		if err := normalizeOptionalCurrency(input.BudgetCurrency); err != nil {
+			return "", err
+		}
+		return plan.CreateProject(ctx, tx, userID, input)
+	}, plan.Project))
 	router.Get("/v1/projects/{id}", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
 		return plan.Project(r.Context(), userID, id)
 	}))
-	router.Patch("/v1/projects/{id}", updatePlanned(s, plan.UpdateProject))
+	router.Patch("/v1/projects/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.ProjectInput) (store.Project, error) {
+		if err := normalizeOptionalCurrency(input.BudgetCurrency); err != nil {
+			return store.Project{}, err
+		}
+		return plan.UpdateProject(ctx, userID, id, input)
+	}))
+	router.Get("/v1/projects/{id}/spending", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		page, err := planningPage(r)
+		if err != nil {
+			return nil, err
+		}
+		entries, more, err := plan.ProjectSpending(r.Context(), userID, id, page)
+		return map[string]any{"entries": entries, "hasMore": more}, err
+	}))
+	router.Post("/v1/projects/{id}/spending", s.planningRoute(http.StatusOK, func(r *http.Request, userID, id string) (any, error) {
+		input, err := readBody[struct {
+			EntryIDs []string `json:"entryIds"`
+		}](r)
+		if err != nil {
+			return nil, err
+		}
+		return plan.AddProjectSpending(r.Context(), userID, id, input.EntryIDs)
+	}))
+	router.Delete("/v1/projects/{id}/spending/{entryId}", s.planningRoute(http.StatusNoContent, func(r *http.Request, userID, id string) (any, error) {
+		return nil, plan.RemoveProjectSpending(r.Context(), userID, id, chi.URLParam(r, "entryId"))
+	}))
+	// Not "/v1/projects/...": that place belongs to a project's id.
+	router.Get("/v1/spending-without-project", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		page, err := planningPage(r)
+		if err != nil {
+			return nil, err
+		}
+		entries, more, err := plan.SpendingWithoutProject(r.Context(), userID, r.URL.Query().Get("q"), page)
+		return map[string]any{"entries": entries, "hasMore": more}, err
+	}))
 	router.Delete("/v1/projects/{id}", s.deletePlanned(plan.DeleteProject))
 
 	router.Get("/v1/tasks", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
@@ -361,13 +400,13 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		return map[string]any{"date": date, "bills": bills}, err
 	}))
 	router.Post("/v1/bills", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.BillInput) (string, error) {
-		if err := normalizeBillCurrency(&input); err != nil {
+		if err := normalizeOptionalCurrency(input.Currency); err != nil {
 			return "", err
 		}
 		return plan.CreateBill(ctx, tx, userID, today(), input)
 	}, findBill))
 	router.Patch("/v1/bills/{id}", updatePlanned(s, func(ctx context.Context, userID, id string, input store.BillInput) (store.Bill, error) {
-		if err := normalizeBillCurrency(&input); err != nil {
+		if err := normalizeOptionalCurrency(input.Currency); err != nil {
 			return store.Bill{}, err
 		}
 		return plan.UpdateBill(ctx, userID, id, today(), input)
@@ -420,15 +459,16 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 	}))
 }
 
-func normalizeBillCurrency(input *store.BillInput) error {
-	if input.Currency == nil {
+// normalizeOptionalCurrency puts a currency that was sent in its usual form.
+func normalizeOptionalCurrency(given *string) error {
+	if given == nil {
 		return nil
 	}
-	currency, err := normalizeCurrency(*input.Currency)
+	currency, err := normalizeCurrency(*given)
 	if err != nil {
 		return badRequest{err}
 	}
-	input.Currency = &currency
+	*given = currency
 	return nil
 }
 
