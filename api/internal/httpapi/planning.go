@@ -384,6 +384,22 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		return plan.SkipBill(r.Context(), userID, id, today(), skip.Date, skip.Skipped)
 	}))
 
+	router.Get("/v1/budgets", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		date := today()
+		return plan.Budget(r.Context(), userID, cmp.Or(r.URL.Query().Get("month"), date[:len("2006-01")]), date)
+	}))
+	// Saying the same amounts again changes nothing, so no key is needed.
+	router.Post("/v1/budgets", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {
+		input, err := readBody[store.BudgetInput](r)
+		if err != nil {
+			return nil, err
+		}
+		if input.Currency, err = normalizeCurrency(input.Currency); err != nil {
+			return nil, badRequest{err}
+		}
+		return plan.SaveBudget(r.Context(), userID, today(), input)
+	}))
+
 	router.Post("/v1/goal-savings", createPlanned(s, func(ctx context.Context, tx pgx.Tx, userID string, input store.GoalSavingInput) (string, error) {
 		var err error
 		if input.Currency, err = normalizeCurrency(input.Currency); err != nil {

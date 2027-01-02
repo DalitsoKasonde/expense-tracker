@@ -47,10 +47,10 @@ export function PlanSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-export function Progress({ done, total, label }: { done: number; total: number; label: string }) {
+export function Progress({ done, total, label, over = false }: { done: number; total: number; label: string; /** More was used than there was. */ over?: boolean }) {
   const shown = Math.min(total, Math.max(0, done));
   return (
-    <div className="planProgress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={shown} aria-valuetext={total ? `${percentOf(done, total)}%` : undefined}>
+    <div className={over ? "planProgress is-over" : "planProgress"} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={shown} aria-valuetext={total ? `${percentOf(done, total)}%` : undefined}>
       <span style={{ width: `${total ? (shown / total) * 100 : 0}%` }} />
     </div>
   );

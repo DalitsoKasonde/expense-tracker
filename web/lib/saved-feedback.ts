@@ -35,6 +35,18 @@ export type SavedSummary = {
   categoryName?: string;
 };
 
+/** What is left of the budget an entry came out of, and whose budget that is. */
+export type BudgetLeft = { name: string; leftMinor: number };
+
+/**
+ * "Saved K 85.00 — K 860.00 left for Food in September". What is left says more
+ * than what was spent, so it is shown instead where there is a budget.
+ */
+export function budgetMessage(entry: SavedSummary, { name, leftMinor }: BudgetLeft) {
+  const stands = leftMinor > 0 ? `${formatMoney(leftMinor, entry.currency)} left` : leftMinor < 0 ? `${formatMoney(-leftMinor, entry.currency)} over budget` : "nothing left";
+  return `Saved ${formatMoney(entry.amountMinor, entry.currency)} — ${stands} for ${name} in ${MONTH_NAMES[Number(entry.transactionDate.slice(5, 7)) - 1]}`;
+}
+
 /**
  * "Saved K 85.00 — K 340.00 on Food in September", or just the first half
  * when there is no category or no total to show.

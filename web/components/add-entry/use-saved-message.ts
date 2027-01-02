@@ -3,7 +3,8 @@
 import { useCallback, useState } from "react";
 import type { SavedEntry } from "@/components/add-entry-dialog";
 import { useApiCall } from "@/lib/client-api";
-import { categoryMonthTotal, savedMessage, type CategorySpendingNode } from "@/lib/saved-feedback";
+import { budgetLeft, type Budget } from "@/lib/budgets";
+import { budgetMessage, categoryMonthTotal, savedMessage, type CategorySpendingNode } from "@/lib/saved-feedback";
 
 /** The words shown after an entry is saved, for whichever button opened the form. */
 export function useSavedMessage() {
@@ -16,6 +17,15 @@ export function useSavedMessage() {
     // failed lookup must never hold back or replace the confirmation itself.
     setMessage(savedMessage(entry, null));
     if (entry.entryKind !== "expense_living" || !entry.categoryId) return;
+    try {
+      // Named apart from the page's own request: offline, a copy kept from
+      // before this entry would say there is more left than there is.
+      const budget = await apiCall<Budget>(`/v1/budgets?month=${entry.transactionDate.slice(0, 7)}&after=entry`, { keepCopy: false });
+      const left = budgetLeft(budget, { ...entry, categoryId: entry.categoryId });
+      if (left) return setMessage(budgetMessage(entry, left));
+    } catch {
+      // There may still be a total to show.
+    }
     try {
       const report = await apiCall<{ categories?: CategorySpendingNode[] }>(
         `/v1/dashboard/categories?year=${entry.transactionDate.slice(0, 4)}&currency=${encodeURIComponent(entry.currency)}`,
