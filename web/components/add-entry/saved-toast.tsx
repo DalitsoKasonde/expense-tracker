@@ -1,23 +1,26 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { cardClass } from "@/components/ui";
 
 /** How long the confirmation stays before getting out of the way. */
 const VISIBLE_MS = 6000;
+/** Longer when there is something to press, which takes reaching for. */
+const VISIBLE_WITH_ACTION_MS = 12_000;
 
 /**
  * A brief confirmation after an entry is saved.
  *
  * Sits above the mobile bottom navigation and the iOS safe area, and never
- * takes focus: it confirms, it does not ask for anything.
+ * takes focus: it confirms, and at most offers to take something back.
  */
-export function SavedToast({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+export function SavedToast({ message, onDismiss, action }: { message: string; onDismiss: () => void; action?: ReactNode }) {
+  const hasAction = Boolean(action);
   useEffect(() => {
     if (!message) return;
-    const timer = window.setTimeout(onDismiss, VISIBLE_MS);
+    const timer = window.setTimeout(onDismiss, hasAction ? VISIBLE_WITH_ACTION_MS : VISIBLE_MS);
     return () => window.clearTimeout(timer);
-  }, [message, onDismiss]);
+  }, [hasAction, message, onDismiss]);
 
   return (
     <div
@@ -27,7 +30,8 @@ export function SavedToast({ message, onDismiss }: { message: string; onDismiss:
     >
       {message ? (
         <div className={cardClass({ className: "pointer-events-auto flex max-w-md items-center gap-3 py-3 text-sm text-on-surface shadow-md" })}>
-          <span className="min-w-0">{message}</span>
+          <span className="min-w-0 break-words">{message}</span>
+          {action}
           <button type="button" className="btn btn-ghost btn-sm shrink-0" onClick={onDismiss} aria-label="Dismiss">
             ×
           </button>

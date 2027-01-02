@@ -56,6 +56,13 @@ type Task struct {
 	DoneSubtaskCount int        `json:"doneSubtaskCount"`
 	CreatedAt        time.Time  `json:"createdAt"`
 	UpdatedAt        time.Time  `json:"updatedAt"`
+	Repeats          *string    `json:"repeats"`
+	// The date its schedule is counted from.
+	RepeatsFrom *string `json:"repeatsFrom"`
+	// How many days before it is due to send an email.
+	RemindDays *int `json:"remindDays"`
+	// When the one that follows this is due, once this is finished.
+	NextDue *string `json:"nextDue"`
 }
 
 // TaskDetail answers everything asked of one task, so what a client keeps of it
@@ -131,6 +138,10 @@ type TaskInput struct {
 	Status    *string   `json:"status,omitempty"`
 	DueDate   Clearable `json:"dueDate,omitzero"`
 	FocusDate Clearable `json:"focusDate,omitzero"`
+	// Empty for a task that does not repeat.
+	Repeats *string `json:"repeats,omitempty"`
+	// Minus one for no email.
+	RemindDays *int `json:"remindDays,omitempty"`
 	// Only when changing: the words as they were when the person began typing
 	// over them. It stops one device from silently replacing another's.
 	TypedOver struct {
@@ -253,6 +264,7 @@ func (input *TaskInput) check() error {
 		checkDate("focusDate", input.FocusDate),
 		checkLink("project", input.ProjectID),
 		checkLink("task", input.ParentID),
+		input.checkRepeat(),
 	)
 }
 
@@ -280,6 +292,10 @@ func planningError(err error) error {
 	// Deleted on another device in the same moment.
 	case pgErr.ConstraintName == "photos_goal_fkey" || pgErr.ConstraintName == "habit_days_habit_fkey" || pgErr.ConstraintName == "task_slips_task_fkey":
 		return ErrNotFound
+	case pgErr.ConstraintName == "tasks_repeats_dated":
+		return invalid("only a task with a due date can repeat, and a subtask cannot")
+	case pgErr.ConstraintName == "tasks_remind_dated":
+		return invalid("choose a due date first, so that there is a day to remind you of")
 	case pgErr.ConstraintName == "tasks_subtask_project":
 		return invalid("a subtask is always in the same project as its task")
 	case pgErr.ConstraintName == "notes_not_empty":
@@ -426,8 +442,9 @@ const taskSelect = `
 	       t.title, t.details, t.status, t.due_date::text, t.focus_date::text, t.completed_at,
 	       (select count(*) from tasks c where c.parent_id = t.id)::int,
 	       (select count(*) from tasks c where c.parent_id = t.id and c.status = 'done')::int,
-	       t.created_at, t.updated_at
+	       t.created_at, t.updated_at, t.repeats, t.repeats_from::text, t.remind_days, follower.due_date::text
 	from tasks t
+	left join tasks follower on follower.id = t.next_id
 	left join tasks parent on parent.id = t.parent_id
 	left join projects project on project.id = coalesce(parent.project_id, t.project_id)
 `
@@ -508,13 +525,14 @@ func (s *PlanningStore) CreateTask(ctx context.Context, tx pgx.Tx, userID string
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `
-		insert into tasks (user_id, title, details, project_id, parent_id, status, due_date, focus_date, completed_at, position)
+		insert into tasks (user_id, title, details, project_id, parent_id, status, due_date, focus_date, repeats, repeats_from, remind_days, completed_at, position)
 		values ($1, $2, coalesce($3, ''), nullif($4::text, '')::uuid, nullif($5::text, '')::uuid, coalesce($6::text, 'todo'),
 		        nullif($7::text, '')::date, nullif($8::text, '')::date,
+		        nullif($9::text, ''), case when $9::text <> '' then nullif($7::text, '')::date end, nullif($10::integer, -1),
 		        case when $6::text = 'done' then now() end,
 		        (select coalesce(max(position), 0) + 1 from tasks where user_id = $1 and status = coalesce($6::text, 'todo')))
 		returning id::text
-	`, userID, input.Title, input.Details, input.ProjectID.value, input.ParentID.value, input.Status, input.DueDate.value, input.FocusDate.value).Scan(&id); err != nil {
+	`, userID, input.Title, input.Details, input.ProjectID.value, input.ParentID.value, input.Status, input.DueDate.value, input.FocusDate.value, input.Repeats, input.RemindDays).Scan(&id); err != nil {
 		return "", planningError(err)
 	}
 	return id, nil
@@ -538,6 +556,10 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string,
 	if err := lockBoard(ctx, tx, userID); err != nil {
 		return TaskDetail{}, err
 	}
+	before, err := taskStatus(ctx, tx, userID, id)
+	if err != nil {
+		return TaskDetail{}, err
+	}
 	// Read before the change, and kept only if the change goes through.
 	if input.FocusDate.value != nil {
 		if _, err := tx.Exec(ctx, `
@@ -558,13 +580,21 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string,
 		    status = coalesce($6, status),
 		    due_date = case when $7::text is null then due_date else nullif($7, '')::date end,
 		    focus_date = case when $8::text is null then focus_date else nullif($8, '')::date end,
+		    -- Without a due date there is nothing to count from. A new date or a new
+		    -- way of repeating starts the schedule again.
+		    repeats = case when $7::text = '' then null else nullif(coalesce($11::text, repeats), '') end,
+		    repeats_from = case
+		      when $7::text = '' or coalesce($11::text, repeats, '') = '' then null
+		      when coalesce($11::text, repeats) = repeats and coalesce(nullif($7::text, '')::date, due_date) = due_date then repeats_from
+		      else coalesce(nullif($7::text, '')::date, due_date) end,
+		    remind_days = case when $7::text = '' then null else nullif(coalesce($12::integer, remind_days), -1) end,
 		    completed_at = case when coalesce($6, status) = 'done' then coalesce(completed_at, now()) end,
 		    position = case when coalesce($6, status) = status and ($5::text is null or nullif($5, '')::uuid is not distinct from project_id) then position
 		                    else (select coalesce(max(o.position), 0) + 1 from tasks o where o.user_id = $1 and o.status = coalesce($6, tasks.status)) end,
 		    updated_at = now()
 		where user_id = $1 and id = $2 and ($9::text is null or title = $9) and ($10::text is null or details = $10)
 	`, userID, id, input.Title, input.Details, input.ProjectID.value, input.Status, input.DueDate.value, input.FocusDate.value,
-		input.TypedOver.Title, input.TypedOver.Details)
+		input.TypedOver.Title, input.TypedOver.Details, input.Repeats, input.RemindDays)
 	if err != nil {
 		return TaskDetail{}, planningError(err)
 	}
@@ -579,6 +609,9 @@ func (s *PlanningStore) UpdateTask(ctx context.Context, userID, id, date string,
 		}
 		return task, err
 	}
+	if err := carryOn(ctx, tx, userID, id, before, date); err != nil {
+		return TaskDetail{}, err
+	}
 	return s.settled(ctx, tx, userID, id)
 }
 
@@ -588,7 +621,7 @@ func (s *PlanningStore) DeleteTask(ctx context.Context, userID, id string) error
 
 // MoveTask puts a task in a column of its project's board, before another task
 // or, when none is named, at the end.
-func (s *PlanningStore) MoveTask(ctx context.Context, userID, id, status, beforeID string) (TaskDetail, error) {
+func (s *PlanningStore) MoveTask(ctx context.Context, userID, id, date, status, beforeID string) (TaskDetail, error) {
 	if err := checkChoice("status", &status, "todo", "doing", "done"); err != nil {
 		return TaskDetail{}, err
 	}
@@ -648,6 +681,9 @@ func (s *PlanningStore) MoveTask(ctx context.Context, userID, id, status, before
 		`, userID, order); err != nil {
 			return TaskDetail{}, err
 		}
+	}
+	if err := carryOn(ctx, tx, userID, task.ID, task.Status, date); err != nil {
+		return TaskDetail{}, err
 	}
 	return s.settled(ctx, tx, userID, task.ID)
 }

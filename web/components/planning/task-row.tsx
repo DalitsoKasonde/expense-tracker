@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, TodayIcon } from "@/components/nav-icons";
 import { cn } from "@/lib/cn";
 import { capitalised, dueText, isLate, type Task } from "@/lib/planning";
+import { REPEAT_LABELS } from "@/lib/repeats";
 import type { usePlanChange } from "@/lib/use-planning";
 
 export type Change = ReturnType<typeof usePlanChange>["change"];
@@ -73,13 +74,15 @@ export function TodayToggle({ task, today, change }: { task: Task; today: string
 
 export function DueText({ task, today, place }: { task: Task; today: string; place?: string }) {
   const due = dueText(task, today);
+  // One that is finished has handed this on to the next.
+  const again = task.repeats && task.status !== "done" ? ` · ${REPEAT_LABELS[task.repeats].toLowerCase()}` : "";
   const from = [place, task.parentTitle ? `part of ${task.parentTitle}` : ""].filter(Boolean).join(", ");
   if (!due && !from) return null;
   return (
     <span className="block text-xs text-on-surface-soft">
       {isLate(task, today)
-        ? <><span className="font-semibold text-negative">{due}</span>{from ? `, ${from}` : ""}</>
-        : capitalised([from, due].filter(Boolean).join(", "))}
+        ? <><span className="font-semibold text-negative">{due}</span>{from ? `, ${from}` : ""}{again}</>
+        : `${capitalised([from, due].filter(Boolean).join(", "))}${again}`}
     </span>
   );
 }

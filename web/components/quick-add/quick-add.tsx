@@ -6,11 +6,13 @@ import { AddEntryDialog } from "@/components/add-entry-dialog";
 import { SavedToast } from "@/components/add-entry/saved-toast";
 import { useSavedMessage } from "@/components/add-entry/use-saved-message";
 import { ProjectSelect } from "@/components/planning/project-select";
+import { ReminderField, RepeatField } from "@/components/planning/repeat-fields";
 import { Segmented } from "@/components/planning/segmented";
 import { SwitchRow } from "@/components/planning/switch-row";
 import { Button, DialogBase, Field, Input, Textarea } from "@/components/ui";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { planningDate, splitNote } from "@/lib/planning";
+import { reminderDays } from "@/lib/repeats";
 import { usePlanChange } from "@/lib/use-planning";
 
 export type QuickAddTab = "expense" | "task" | "note";
@@ -115,7 +117,7 @@ function FormEnd({ error, saving, label, onCancel }: { error: string; saving: bo
 
 function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: FormProps & { forToday: boolean }) {
   const { change, error, saving } = usePlanChange();
-  const [form, setForm] = useState({ title: "", dueDate: "", projectId, today: forToday });
+  const [form, setForm] = useState({ title: "", dueDate: "", projectId, today: forToday, repeats: "", remind: "" });
   const key = useRef(newIdempotencyKey());
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => { if (showing) first.current?.focus(); }, [showing]);
@@ -125,7 +127,9 @@ function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: 
     const { saved } = await change("/v1/tasks", {
       method: "POST",
       key: key.current,
-      body: { title: form.title, dueDate: form.dueDate, projectId: form.projectId, focusDate: form.today ? planningDate() : "" },
+      body: { title: form.title, dueDate: form.dueDate, projectId: form.projectId, focusDate: form.today ? planningDate() : "",
+        // Chosen and then left without a date, they mean nothing.
+        ...(form.dueDate && form.repeats ? { repeats: form.repeats } : {}), ...(form.dueDate && form.remind ? { remindDays: reminderDays(form.remind) } : {}) },
     });
     if (saved) onSaved();
   }
@@ -143,6 +147,13 @@ function TaskForm({ onTyped, showing, projectId, forToday, onCancel, onSaved }: 
         <Field label="Project">
           {({ id }) => <ProjectSelect id={id} value={form.projectId} onChange={(next) => setForm({ ...form, projectId: next })} />}
         </Field>
+        {/* Most tasks need neither, so they wait until there is a date to count from. */}
+        {form.dueDate ? (
+          <>
+            <RepeatField value={form.repeats} from={form.dueDate} onChange={(repeats) => setForm({ ...form, repeats })} />
+            <ReminderField value={form.remind} dated onChange={(remind) => setForm({ ...form, remind })} />
+          </>
+        ) : null}
       </div>
       <FormEnd error={error} saving={saving} label="Save task" onCancel={onCancel} />
     </form>

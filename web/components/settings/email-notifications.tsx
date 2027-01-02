@@ -39,6 +39,8 @@ const kindLabels: Record<string, string> = {
   email_verification: "Address confirmation",
   report: "Statement",
   admin_alert: "Admin alert",
+  bill_reminder: "Bill reminder",
+  task_reminder: "Task reminder",
 };
 
 function formatSentAt(value: string) {

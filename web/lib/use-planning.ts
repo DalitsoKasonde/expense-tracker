@@ -6,6 +6,7 @@ import { ApiRequestError } from "./api-error";
 import { useApiCall } from "./client-api";
 import { planningDate } from "./planning";
 import { notifyPlanningChanged, usePlanningChanged } from "./planning-bus";
+import { announceFollowed } from "./repeats";
 
 /** What to tell someone whose change was not saved. The API's own refusals say why. */
 export function planningMessage(error: unknown) {
@@ -115,6 +116,7 @@ export function usePlanChange() {
     try {
       const result = await apiCall<T>(path, { method, body, headers: key ? { "X-Idempotency-Key": key } : undefined });
       if (!quiet) notifyPlanningChanged();
+      announceFollowed(body, result);
       return { saved: true, result };
     } catch (caught) {
       setError(planningMessage(caught));
