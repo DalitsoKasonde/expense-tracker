@@ -1,6 +1,7 @@
 /** Projects, tasks, notes, goals, habits and weeks as the API sends them, and how they read on screen. */
 
 import type { Bill, CalendarBill } from "./bills";
+import type { Repeats } from "./repeats";
 
 export type Area = "personal" | "work";
 export type TaskStatus = "todo" | "doing" | "done";
@@ -34,6 +35,14 @@ export type Task = {
   subtaskCount: number;
   doneSubtaskCount: number;
   updatedAt: string;
+  // Missing from an answer saved before the API sent them.
+  repeats?: Repeats | null;
+  /** The date its schedule is counted from. */
+  repeatsFrom?: string | null;
+  /** How many days before it is due to send an email. */
+  remindDays?: number | null;
+  /** When the one that follows is due, once this is finished. */
+  nextDue?: string | null;
 };
 
 export type TaskDetail = Task & { subtasks: Task[] };

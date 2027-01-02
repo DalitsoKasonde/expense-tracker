@@ -169,6 +169,7 @@ func (s *Server) StartDigestScheduler(ctx context.Context) {
 				s.runDigestPass(ctx, now)
 				s.runReminderPass(ctx, now)
 				s.runBillReminderPass(ctx, now)
+				s.runTaskReminderPass(ctx, now)
 			}
 		}
 	}()

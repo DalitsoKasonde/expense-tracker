@@ -4,6 +4,7 @@ import { apiFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import { BottomNav } from "@/components/bottom-nav";
 import { DraftSender } from "@/components/planning/draft-sender";
+import { FollowedNotice } from "@/components/planning/followed-notice";
 import { SectionTabs } from "@/components/section-tabs";
 import { SidebarNav } from "@/components/sidebar-nav";
 import { PreferenceThemeSync } from "@/components/preference-theme-sync";
@@ -81,6 +82,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <TopNav initials={initials} email={session.user?.email} />
           <SectionTabs />
           <DraftSender />
+          <FollowedNotice />
           {children}
           <footer className="appFooter" aria-label="Application version">
             Expenses v{packageMetadata.version} · <Link href="/privacy">Privacy</Link>

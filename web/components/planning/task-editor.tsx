@@ -8,6 +8,7 @@ import { GrowingTextarea } from "@/components/planning/growing-textarea";
 import { NoteConflict } from "@/components/planning/note-conflict";
 import { PlanAlert, PlanPage, PlanSkeleton } from "@/components/planning/plan-page";
 import { ProjectSelect } from "@/components/planning/project-select";
+import { ReminderField, RepeatField } from "@/components/planning/repeat-fields";
 import { SaveState } from "@/components/planning/save-state";
 import { Segmented } from "@/components/planning/segmented";
 import { SwitchRow } from "@/components/planning/switch-row";
@@ -16,6 +17,7 @@ import { AsyncErrorState, Button, buttonClass, ConfirmationDialog, EmptyState, F
 import { isApiNotFound } from "@/lib/api-error";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { planningDate, STATUS_LABELS, STATUSES, type TaskDetail } from "@/lib/planning";
+import { reminderDays, reminderValue } from "@/lib/repeats";
 import { usePlan, usePlanChange } from "@/lib/use-planning";
 import { useSavedWords } from "@/lib/use-saved-words";
 
@@ -42,7 +44,7 @@ export function TaskEditor({ id }: { id: string }) {
 
   const today = planningDate();
   const chosen = task.focusDate === today;
-  const set = (body: Record<string, string | null>) => void change(`/v1/tasks/${id}`, { method: "PATCH", body });
+  const set = (body: Record<string, string | number | null>) => void change(`/v1/tasks/${id}`, { method: "PATCH", body });
   const isSubtask = task.parentId !== null;
 
   return (
@@ -91,6 +93,12 @@ export function TaskEditor({ id }: { id: string }) {
           <SwitchRow label="Work on it today" hint={chosen ? "On today's list" : undefined} checked={chosen} onChange={(on) => set({ focusDate: on ? today : null })} />
           <DateField label="Day to do it" value={task.focusDate} onChange={(focusDate) => set({ focusDate })} />
           <DateField label="Due date" value={task.dueDate} onChange={(dueDate) => set({ dueDate })} />
+          {task.status === "done" ? null : (
+            <>
+              {isSubtask ? null : <RepeatField value={task.repeats ?? ""} from={task.repeatsFrom ?? task.dueDate} onChange={(repeats) => set({ repeats })} />}
+              <ReminderField value={reminderValue(task.remindDays)} dated={task.dueDate !== null} onChange={(value) => set({ remindDays: reminderDays(value) })} />
+            </>
+          )}
           {isSubtask ? null : (
             <Field label="Project">
               {({ id: field }) => <ProjectSelect id={field} value={task.projectId ?? ""} name={task.projectName} onChange={(projectId) => set({ projectId })} />}
@@ -102,7 +110,7 @@ export function TaskEditor({ id }: { id: string }) {
       <ConfirmationDialog
         open={deleting}
         title="Delete this task?"
-        description={task.subtaskCount ? "Its subtasks go with it. This cannot be undone." : "This cannot be undone."}
+        description={[task.repeats && task.status !== "done" ? "It will not come round again." : "", task.subtaskCount ? "Its subtasks go with it." : "", "This cannot be undone."].filter(Boolean).join(" ")}
         confirmLabel="Delete task"
         destructive
         pending={removal.saving}

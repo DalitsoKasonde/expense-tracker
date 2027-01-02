@@ -271,7 +271,7 @@ func (s *Server) registerPlanningRoutes(router chi.Router) {
 		if err != nil {
 			return nil, err
 		}
-		return plan.MoveTask(r.Context(), userID, id, to.Status, to.BeforeID)
+		return plan.MoveTask(r.Context(), userID, id, today(), to.Status, to.BeforeID)
 	}))
 
 	router.Get("/v1/notes", s.planningRoute(http.StatusOK, func(r *http.Request, userID, _ string) (any, error) {

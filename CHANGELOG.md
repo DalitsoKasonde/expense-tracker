@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Tasks can repeat: every week, 2 weeks, month, 3 months, 6 months or year. Finishing one adds the next with its new date, and Undo takes it back if you ticked it by mistake. Ones you missed do not pile up
+- A task with a due date can email you at 07:00 Lusaka time: on the day, the day before, 3 days or a week before, and again on the day if it is not done. All the tasks for that morning are in one email
 - Budgets is new, in Money: say how much you mean to spend on a category each month and see what is left. It starts from what you usually spend, sets money aside for bills still to pay this month, and shows what went to everything else. After you save an expense, the message says what is left of its budget. Mark what you cannot do without to see what three months of emergency savings would be
 - Opening or reloading a page no longer leaves "unauthorized" on it. Loans, savings pockets and several Settings pages could show it although nothing was wrong
 - Adding a government bond asks only for its code, what you invested, one coupon, how often it pays and its two dates. The yearly rate and the number of years are worked out for you, and no coupon is counted as reinvested: what you do with each one is up to you
